@@ -113,7 +113,7 @@ mit einem Testfilter `b0 = 0,1, a1 = 0,9` gemessen: Tiefpass mit −4,1 dB bei 1
 
 `BAPE_EqualizerStage_SetSettings()` überträgt neue Koeffizienten im laufenden Betrieb.
 
-## Werbe-Bremse (Lautstärke-Automatik)
+## Kompressor (Lautstärke-Automatik)
 
 Die fertigen Pegelregler der BAPE-Bibliothek (`BAPE_AutoVolumeLevel`, `BAPE_TruVolume`,
 `BAPE_DolbyVolume`) sind im Treiber zwar vorhanden, laufen aber auf dem Audio-DSP – und dessen Firmware
@@ -150,8 +150,8 @@ erzeugt von `tools/gen_tables.py`), weil im Kernel keine Fließkommazahlen erlau
 
 ## Pegelanzeige im Display
 
-Der Mess-Thread der Werbe-Bremse bekommt den Ton ohnehin vom Abgriff am DAC-Mixer (hinter EQ und
-Absenkung). Bevor er ihn für die Werbe-Bremse auswertet (beim HDMI-Eingang verwirft er ihn dort), läuft
+Der Mess-Thread der Kompressor bekommt den Ton ohnehin vom Abgriff am DAC-Mixer (hinter EQ und
+Absenkung). Bevor er ihn für die Kompressor auswertet (beim HDMI-Eingang verwirft er ihn dort), läuft
 `meter_process()` über dieselben Samples – also für Fernsehen und HDMI-Eingang:
 
 - in Blöcken zu 10 ms (480 Samples) je Kanal Quadratsumme und Spitzenwert,
@@ -161,6 +161,9 @@ Absenkung). Bevor er ihn für die Werbe-Bremse auswertet (beim HDMI-Eingang verw
 
 `/proc/dm920eq/meter` liefert die Werte unter `cfg_lock`, ohne sie zurückzusetzen; mehrere Leser stören
 sich nicht. Läuft länger als etwa 1 s kein Ton, wird alles auf „kein Ton“ gesetzt.
+
+Die Absenkung des Kompressors (`A.gain`) gibt `/proc/dm920eq/meter` mit aus; die Anzeige zeichnet sie als
+Balken vom rechten Rand auf derselben Skala (8 px je dB).
 
 Im Plugin zeichnet `lcdmeter.py` die Anzeige: ein Renderer `DM920LevelMeter` (Widget `eCanvas`), der
 10-mal je Sekunde die Datei liest und nur die Pixel neu zeichnet, die sich geändert haben (RMS-Balken
@@ -172,12 +175,28 @@ zwei Kerne): 25 Bilder/s mit vollständigem Neuzeichnen 75 %, 1 Pixel je Bild be
 System geändert werden muss, registriert das Plugin den Renderer zur Laufzeit als Modul
 `Components.Renderer.DM920LevelMeter` und ergänzt beim Nachschlagen eines Skins (Hook auf
 `skin.lookupScreen`) die Display-Bildschirme (`id="3"`, 400×240), deren Sendername-Label die volle
-Breite oben einnimmt: Label 400×145 → 400×92, darunter das Meter (0,94, 400×54). Ausschalten blendet das
+Breite oben einnimmt: Label 400×145 → 400×92, darunter das Meter (0,94, 400×89, zPosition 30 – deckt den
+Fortschrittsbalken ab); Sendername, Uhrzeit und Restzeit werden weiß. Ausschalten blendet das
 Meter aus und zieht das Label in allen offenen Display-Bildschirmen wieder auf die alte Größe. Der
 Timer läuft nur, solange der Display-Bildschirm sichtbar ist.
 
 `GET /eq/api/lcd` liefert ein PNG des Displays (`eWidgetDesktop.createScreenshot` auf Desktop 1,
 gespeichert über ein verstecktes `ePixmap`).
+
+## Lautstärke-Kennlinie
+
+Enigma2 schickt `AUDIO_SET_MIXER` mit `63 − Lautstärke × 63/100` (0 = laut, 63 = leise). Der Treiber
+(`bcm_audio_decoder_volume_set`) rechnet `Index = Wert × 64/100` in eine Tabelle mit 1 dB je Eintrag
+(0 … −64 dB, linear interpoliert) und setzt das Ergebnis mit `BAPE_SetOutputVolume` auf seine drei
+Ausgänge (Handles bei `dev+0x38`, `+0x48`, `+0x58`; der zuletzt empfangene Wert steht bei `dev+0x5d4`).
+Die leiseste Stufe ergibt also nur −40,3 dB.
+
+Der Mess-Thread liest unter `bape_lock` jede Runde (≈ 30 ms) die Ausgangslautstärke zurück. Weicht sie von
+dem ab, was das Modul zuletzt gesetzt hat, hat der Treiber neu geschrieben (Lautstärketaste, Stummschalten,
+Decoder-Neustart): Das ist der neue Basiswert. Das Modul setzt dann
+`Basis × 10^(Basis_dB × extra / 40,3 dB / 20)` – volle Lautstärke bleibt 0 dB, die leiseste bekommt `extra`
+dB mehr Dämpfung. Das Stummschalt-Flag bleibt unberührt. Beim Entladen bekommen die Ausgänge den
+Basiswert zurück.
 
 ## Sperren und Treiber-Ereignisse
 
@@ -243,7 +262,7 @@ Der Treiber spielt den HDMI-Eingang auf seinem Decoder 1. Relevante Stellen (rel
 Das Modul hängt diesen Connector zusätzlich an den Zwischen-Mixer (nur bei gestopptem Decoder; läuft der
 HDMI-Eingang gerade, holt `rebuild()` das nach). Den Connector-Eintrag des Treibers lässt es
 unverändert: Ein umgebogener Eintrag führte dazu, dass der Treiber beim Start des HDMI-Eingangs gar nicht
-mehr verdrahtete und die Ausgänge nicht startete. Die Werbe-Bremse regelt nur den TV-Eingang des
+mehr verdrahtete und die Ausgänge nicht startete. Die Kompressor regelt nur den TV-Eingang des
 Zwischen-Mixers. Solange der HDMI-Eingang spielt (und der TV-Decoder steht), ignoriert sie den Abgriff und
 steht auf 0 dB; `/proc/dm920eq/agc` meldet dann `hdmi_input 1`.
 
@@ -265,8 +284,9 @@ diese Funktionen für die Radio-Taste und die Web-Seite auf.
 | `biquads_hdmi` | schreiben | Filtersatz für den HDMI-Eingang, gleiches Format |
 | `gain` | lesen/schreiben | einfacher Pegel in Promille (0–1000, nur absenken) |
 | `status` | lesen/schreiben | lesen: welcher Ausgang am EQ hängt, Treiber-Umleitung, HDMI-Eingang; schreiben `1`: `rebuild()` auslösen (Diagnose) |
-| `agc` | lesen/schreiben | Werbe-Bremse: schreiben `0`–`3` (aus/leicht/mittel/stark) oder `4 <margin_mdB> <ratio×10> <maxred_mdB>`; lesen liefert Lautheit, Bezug, aktuelle Absenkung, unkorrigierten Messwert (`measured`) und gesetzte Absenkung (`applied`) in milli-dB |
-| `meter` | lesen | Pegelanzeige: `<L-RMS> <L-Spitze> <R-RMS> <R-Spitze> <Blöcke>` in centi-dBFS, `-10000` = kein Ton |
+| `agc` | lesen/schreiben | Kompressor: schreiben `0`–`3` (aus/leicht/mittel/stark) oder `4 <margin_mdB> <ratio×10> <maxred_mdB>`; lesen liefert Lautheit, Bezug, aktuelle Absenkung, unkorrigierten Messwert (`measured`) und gesetzte Absenkung (`applied`) in milli-dB |
+| `meter` | lesen | Pegelanzeige: `<L-RMS> <L-Spitze> <R-RMS> <R-Spitze> <Blöcke> <Kompressor-Absenkung> <Kompressor aktiv>`; Pegel in centi-dBFS (`-10000` = kein Ton), Absenkung in centi-dB (≥ 0) |
+| `volume` | lesen/schreiben | Lautstärke-Kennlinie: schreiben = zusätzliche Dämpfung der leisesten Stufe in mdB (0 = aus, max. 24000); lesen: letzter Wert von `AUDIO_SET_MIXER`, je Ausgang Treiber-Wert (`base`), gesetzter Wert und Zusatzdämpfung |
 | `capture` | lesen | nur mit `taps=1`: Mitschnitt vor und hinter dem EQ (siehe [MEASUREMENTS.md](MEASUREMENTS.md)) |
 | `level` | lesen | nur mit `maitap=1`: mittlerer Pegel am HDMI-Ausgangs-Mixer über 300 ms (`<mdB> <bytes>`) |
 | `conn` | lesen | Diagnose: Connector-Zeiger des Treibers und der Kette |
@@ -289,7 +309,7 @@ ein. Bei Übersteuerung begrenzt die Hardware sauber auf Vollaussteuerung (siehe
 |---|---|---|
 | `gain_permille` | 1000 | Startpegel |
 | `taps` | 0 | 1 = zwei Mitschnitt-Abgriffe (vor/hinter EQ) für Messungen anlegen. Nur für Messungen: diese Abgriffe hängen direkt am Decoder und lösen beim Wechsel von DD+-Passthrough auf PCM DSP-Abstürze aus |
-| `agc` | 1 | 0 = keine Werbe-Bremse (kein Abgriff); `rebuild()` läuft trotzdem |
+| `agc` | 1 | 0 = keine Kompressor (kein Abgriff); `rebuild()` läuft trotzdem |
 | `hdmiin` | 1 | 0 = HDMI-Eingang nicht durch den EQ führen |
 | `maitap` | 0 | Messabgriff am Ausgangs-Mixer für `/proc/dm920eq/level`: 1/3 = HDMI, 4 = S/PDIF (nur beim Laden im TV-Betrieb; die Mixer müssen dafür stehen) |
 

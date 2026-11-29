@@ -25,6 +25,9 @@ config.plugins.hardwareeq.agc = ConfigSelection(default="0", choices=[
 	("0", "aus"), ("1", "leicht (bis -6 dB)"), ("2", "mittel (bis -10 dB)"), ("3", "stark (bis -15 dB)")])
 config.plugins.hardwareeq.radio_hdmi = ConfigYesNo(default=True)
 config.plugins.hardwareeq.lcd_meter = ConfigYesNo(default=True)
+VOL_EXTRA_CHOICES = [0, 6, 12, 18]      # dB more attenuation at the quietest volume setting
+config.plugins.hardwareeq.vol_extra = ConfigSelection(default="0",
+	choices=[(str(v), "%d dB" % v if v else "aus (wie bisher)") for v in VOL_EXTRA_CHOICES])
 
 
 class Profile(object):
@@ -139,7 +142,7 @@ def read_agc():
 
 def all_items():
 	cfg = config.plugins.hardwareeq
-	items = [cfg.agc, cfg.radio_hdmi, cfg.lcd_meter]
+	items = [cfg.agc, cfg.radio_hdmi, cfg.lcd_meter, cfg.vol_extra]
 	for p in PROFILES:
 		items += p.items()
 	return items
@@ -237,7 +240,7 @@ def apply_settings():
 		lcdmeter.set_enabled(cfg.lcd_meter.value)
 	except Exception, e:
 		log("display meter: %s" % e)
-	if not any(p.enabled.value for p in PROFILES) and agc == "0" and not cfg.lcd_meter.value:
+	if not any(p.enabled.value for p in PROFILES) and agc == "0" and not cfg.lcd_meter.value and cfg.vol_extra.value == "0":
 		if module_loaded():
 			for p in PROFILES:
 				write_proc(p.proc, eqmath.flat_line())
@@ -246,6 +249,7 @@ def apply_settings():
 	if not load_module():
 		return None
 	write_proc("agc", agc)
+	write_proc("volume", str(int(cfg.vol_extra.value) * 1000))
 	res = {}
 	for p in PROFILES:
 		if not p.enabled.value:
@@ -275,7 +279,7 @@ class HardwareEQSetup(ConfigListScreen, Screen):
 
 	def __init__(self, session):
 		Screen.__init__(self, session)
-		self.setTitle("Hardware-Equalizer & Werbe-Bremse")
+		self.setTitle("Hardware-Equalizer & Kompressor")
 		self["key_red"] = StaticText("Abbrechen")
 		self["key_green"] = StaticText("Speichern")
 		self["key_yellow"] = StaticText("Neutral")
@@ -310,7 +314,7 @@ class HardwareEQSetup(ConfigListScreen, Screen):
 	def build(self):
 		cfg = config.plugins.hardwareeq
 		p = self.prof()
-		lst = [getConfigListEntry("Werbe-Bremse (nur Fernsehen)", cfg.agc)]
+		lst = [getConfigListEntry("Kompressor (nur Fernsehen)", cfg.agc)]
 		if hdmi_available():
 			lst.append(getConfigListEntry("Equalizer einstellen für", self.which))
 		lst += [
@@ -322,6 +326,7 @@ class HardwareEQSetup(ConfigListScreen, Screen):
 		for label, band in zip(eqmath.BAND_LABELS, p.bands):
 			lst.append(getConfigListEntry("Band %s" % label, band))
 		lst.append(getConfigListEntry("Pegelanzeige im Display", cfg.lcd_meter))
+		lst.append(getConfigListEntry("Leiseste Lautstärke zusätzlich leiser um", cfg.vol_extra))
 		if hdmi_available():
 			lst.append(getConfigListEntry("Radio-Taste schaltet auf HDMI-Eingang", cfg.radio_hdmi))
 		self["config"].list = lst
@@ -375,13 +380,13 @@ class HardwareEQSetup(ConfigListScreen, Screen):
 		if config.plugins.hardwareeq.agc.value != "0":
 			a = read_agc()
 			if a.get("hdmi_input"):
-				txt += "\nWerbe-Bremse: beim HDMI-Eingang aus (nur EQ)"
+				txt += "\nKompressor: beim HDMI-Eingang aus (nur EQ)"
 			elif not a.get("reference_valid"):
-				txt += "\nWerbe-Bremse: lernt den Pegel des Programms ..."
+				txt += "\nKompressor: lernt den Pegel des Programms ..."
 			elif a.get("gain", 0) <= -500:
-				txt += "\nWerbe-Bremse: senkt gerade um %.1f dB ab" % (-a["gain"] / 1000.0)
+				txt += "\nKompressor: senkt gerade um %.1f dB ab" % (-a["gain"] / 1000.0)
 			else:
-				txt += "\nWerbe-Bremse: bereit (keine Absenkung)"
+				txt += "\nKompressor: bereit (keine Absenkung)"
 			if "loudness" in a and "reference" in a and a.get("reference_valid") and not a.get("hdmi_input"):
 				txt += "  [Lautheit %.0f, Bezug %.0f LUFS]" % (a["loudness"] / 1000.0, a["reference"] / 1000.0)
 		self["info"].setText(txt)
@@ -445,7 +450,7 @@ def sessionstart(reason, **kwargs):
 		lcdmeter.register(kwargs["session"], cfg.lcd_meter.value)
 	except Exception, e:
 		log("display meter not available: %s" % e)
-	if any(p.enabled.value for p in PROFILES) or cfg.agc.value != "0" or cfg.lcd_meter.value:
+	if any(p.enabled.value for p in PROFILES) or cfg.agc.value != "0" or cfg.lcd_meter.value or cfg.vol_extra.value != "0":
 		try:
 			apply_settings()
 		except Exception, e:
@@ -461,6 +466,6 @@ def Plugins(**kwargs):
 	return [
 		PluginDescriptor(where=PluginDescriptor.WHERE_AUTOSTART, fnc=autostart),
 		PluginDescriptor(where=PluginDescriptor.WHERE_SESSIONSTART, fnc=sessionstart),
-		PluginDescriptor(name="Hardware-Equalizer", description="Klangregelung und Werbe-Bremse für HDMI- und S/PDIF-Ton",
+		PluginDescriptor(name="Hardware-Equalizer", description="Klangregelung, Kompressor, Pegelanzeige und Lautstärke-Kennlinie",
 			where=[PluginDescriptor.WHERE_PLUGINMENU, PluginDescriptor.WHERE_EXTENSIONSMENU], fnc=main),
 	]

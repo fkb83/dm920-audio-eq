@@ -44,6 +44,8 @@ def _state(session):
 		"agc": int(cfg.agc.value),
 		"radio_hdmi": cfg.radio_hdmi.value,
 		"lcd_meter": cfg.lcd_meter.value,
+		"vol_extra": int(cfg.vol_extra.value),
+		"vol_extra_choices": eq.VOL_EXTRA_CHOICES,
 		"band_labels": eqmath.BAND_LABELS,
 		"band_defs": [[k, f, q] for k, f, q in eqmath.BANDS],
 		"presets": [[k, n, g] for k, n, g in eqmath.PRESETS],
@@ -85,6 +87,8 @@ def _apply(data):
 		cfg.radio_hdmi.value = bool(data["radio_hdmi"])
 	if "lcd_meter" in data:
 		cfg.lcd_meter.value = bool(data["lcd_meter"])
+	if "vol_extra" in data and int(data["vol_extra"]) in eq.VOL_EXTRA_CHOICES:
+		cfg.vol_extra.value = str(int(data["vol_extra"]))
 	eq.apply_settings()
 	if data.get("save"):
 		eq.save_settings()

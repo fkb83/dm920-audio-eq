@@ -115,7 +115,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 </section>
 
 <section class="card">
-  <div class="title" style="margin-bottom:10px">Werbe-Bremse</div>
+  <div class="title" style="margin-bottom:10px">Kompressor</div>
   <div class="seg" id="agc">
     <button data-v="0">Aus</button><button data-v="1">Leicht</button>
     <button data-v="2">Mittel</button><button data-v="3">Stark</button>
@@ -128,8 +128,17 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 
 <section class="card">
   <div class="row">
-    <div><div>Pegelanzeige im Display</div><div class="sub">links/rechts unter dem Sendernamen</div></div>
+    <div><div>Pegelanzeige im Display</div><div class="sub">L/R und Kompressor unter dem Sendernamen</div></div>
     <label class="switch"><input type="checkbox" id="lcd_meter"><span></span></label>
+  </div>
+</section>
+
+<section class="card">
+  <div class="title">Lautstärke ganz leise</div>
+  <div class="sub" style="margin-bottom:10px">Die leiseste Stufe der Fernbedienung zusätzlich leiser, volle Lautstärke bleibt gleich</div>
+  <div class="seg" id="vol_extra">
+    <button data-v="0">Aus</button><button data-v="6">6 dB</button><button data-v="12">12 dB</button>
+    <button data-v="18">18 dB</button>
   </div>
 </section>
 
@@ -275,7 +284,7 @@ function render(force) {
     document.querySelectorAll("#bands input").forEach((inp, i) => {
       inp.value = p.bands[i]; inp.nextElementSibling.textContent = fmt(p.bands[i]); paintTrack(inp);
     });
-    markPreset(p.preset); setSeg("agc", S.agc); drawCurve();
+    markPreset(p.preset); setSeg("agc", S.agc); setSeg("vol_extra", S.vol_extra); drawCurve();
   }
   setSeg("source", S.source);
   setSeg("profile", curKey());
@@ -308,6 +317,7 @@ $("lcd_meter").onchange = (e) => send({lcd_meter: e.target.checked}, true);
 $("level").oninput = (e) => { $("levelv").textContent = e.target.value + " dB"; paintTrack(e.target); drawCurve(); send({level: +e.target.value}); };
 $("level").onchange = (e) => send({level: +e.target.value}, true);
 $("flat").onclick = () => { markPreset("flat"); send({preset: "flat"}, true); };
+document.querySelectorAll("#vol_extra button").forEach((b) => b.onclick = () => { setSeg("vol_extra", b.dataset.v); send({vol_extra: +b.dataset.v}, true); });
 document.querySelectorAll("#agc button").forEach((b) => b.onclick = () => { setSeg("agc", b.dataset.v); send({agc: +b.dataset.v}, true); });
 document.querySelectorAll("#profile button").forEach((b) => b.onclick = () => {
   if (sendTimer) flush(false);

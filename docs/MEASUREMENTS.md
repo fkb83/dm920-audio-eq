@@ -93,7 +93,7 @@ Ausgänge stummgeschaltet, Breitband-Anhebung um +12 dB auf laufendes Programm (
 
 Die Hardware sättigt also, statt überzulaufen – Anhebungen ohne Ausgleich können verzerren, aber nicht krachen.
 
-### Werbe-Bremse
+### Kompressor
 
 Lautheitsmessung im Kernel gegen eine Python-Implementierung von BS.1770 auf demselben Mitschnitt:
 Abweichung um 1 dB (unterschiedliche Fensterlängen).
@@ -120,7 +120,7 @@ gezählt wurden die Neustarts des Audio-DSP (`audio watchdog_isr`) in den 20 s d
 | ohne Modul | 0 | ok |
 | v1.1.0 (Abgriff mit eigenem Mixer am Decoder) | 35–42 | Thread stürzte im Morgen-Fall ab → Box hing |
 | v1.2.0-Vorstufe: alter Abgriff, aber mit Treibersperren | 35 | ok, Thread lief weiter |
-| nur EQ, ohne Werbe-Bremse | 0 | ok |
+| nur EQ, ohne Kompressor | 0 | ok |
 | v1.2.0 (Abgriff am DAC-Mixer) | 0 (dreimal wiederholt) | ok |
 
 Rundgang durch die Favoriten (Das Erste, ZDF, UHD1, RTL, 3sat, RTL UHD_ALT, arte, SAT.1, VOX; MPEG, AC3,
@@ -135,7 +135,7 @@ DD+ gemischt): 0 DSP-Neustarts, die EQ-Kette wurde genau nach den beiden DD+-Sen
 | nach Neu-Verknüpfen | −13 dB |
 | v1.2.0 automatisch nach DD+ | −8,5 / −10,3 dB |
 
-**Werbe-Bremse misst unabhängig von Lautstärke und eigener Absenkung:**
+**Kompressor misst unabhängig von Lautstärke und eigener Absenkung:**
 
 - Box-Lautstärke 9 → 0 → 9: Lautheit −20,6 / −22,5 / −20,9 dB (Schwankung im Programm, kein Einbruch).
 - Absenkung erzwungen (−8 … −10 dB): unkorrigierter Messwert fällt um 9–11 dB, die korrigierte Lautheit
@@ -179,7 +179,7 @@ Testfilter am HDMI-Ausgang im TV-Betrieb (TV-Satz neutral, dann HDMI-Satz bzw. T
 | TV-Satz auf −12 dB | −14,8 dB |
 
 Nach Radio-Taste → Exit bleibt der TV-Satz geladen. Das Laden des HDMI-Satzes hängt an derselben
-Erkennung „HDMI-Eingang spielt“ wie das Abschalten der Werbe-Bremse (v1.3.1 gemessen); mit Ton vom
+Erkennung „HDMI-Eingang spielt“ wie das Abschalten der Kompressor (v1.3.1 gemessen); mit Ton vom
 HDMI-Eingang wurde es nicht gemessen, weil der Apple TV während des Tests schlief.
 
 ## Was nicht gemessen wurde
@@ -204,6 +204,23 @@ zwei Kerne):
 
 Etwa drei Viertel davon sind Kernel-Zeit: Jede Aktualisierung überträgt das ganze Bild (400×240, 16 bit) zum
 Display. Die Kosten hängen vor allem an der Zahl der Aktualisierungen, kaum an der gezeichneten Fläche.
-Der Kernel-Thread des Moduls braucht für die Messung praktisch nichts (6 Ticks je 10 s, mit Werbe-Bremse).
+Der Kernel-Thread des Moduls braucht für die Messung praktisch nichts (6 Ticks je 10 s, mit Kompressor).
 
 Messwerte bei Programmton (`/proc/dm920eq/meter`): RMS −14 bis −22 dBFS, Spitzen −4 bis −9 dBFS je Kanal.
+
+### Lautstärke-Kennlinie (v1.6.0)
+
+Ausgangslautstärke, wie sie der Treiber setzt (`base`) und wie das Modul sie mit 12 dB Zusatz setzt
+(`set`, ausgelesen mit `BAPE_GetOutputVolume`, Vollaussteuerung = 0x800000):
+
+| Enigma2-Lautstärke | AUDIO_SET_MIXER | base | set | Zusatz |
+|---|---|---|---|---|
+| 100 | 0 | 0x800000 (0 dB) | – | 0 dB |
+| 75 | 16 | 0x276bb3 (−10,2 dB) | 0x1be862 | −3,0 dB |
+| 50 | 32 | 0x0c21c0 (−20,5 dB) | 0x0602c0 | −6,1 dB |
+| 25 | 48 | 0x03bb15 (−30,7 dB) | 0x014eff | −9,1 dB |
+| 3 | 62 | 0x01547a (−39,8 dB) | 0x005783 | −11,8 dB |
+| 0 | 63 | 0x013c47 (−40,2 dB) | 0x004f72 | −12,0 dB |
+
+Modul entladen (`rmmod`, 0,04 s) gibt den Ausgängen den Treiberwert zurück (nach erneutem Laden wieder
+0x013c47 gelesen).

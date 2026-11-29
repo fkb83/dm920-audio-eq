@@ -1,6 +1,6 @@
 # DM920 Audio EQ
 
-**Hardware-Equalizer und Werbe-Bremse für die Dreambox DM920** – ein Kernelmodul plus
+**Hardware-Equalizer und Kompressor für die Dreambox DM920** – ein Kernelmodul plus
 Enigma2-Plugin, das den im Broadcom-Audiochip vorhandenen, aber nie freigeschalteten Equalizer
 nutzbar macht und eine automatische Lautstärkeregelung gegen zu laute Werbung mitbringt.
 
@@ -25,18 +25,20 @@ live vom Handy aus.
 - **Übersteuerungsschutz** (optional): senkt beim Anheben automatisch so weit ab, dass die Gesamtverstärkung
   ≤ 0 dB bleibt. Ohne Schutz begrenzt die Hardware bei Vollaussteuerung sauber (kein Überlauf, gemessen)
 - **Gesamtpegel** zum zusätzlichen Absenken
-- **Werbe-Bremse** (Lautstärke-Automatik, *leicht / mittel / stark*): misst laufend die Lautheit und senkt
+- **Kompressor** (Lautstärke-Automatik, *leicht / mittel / stark*): misst laufend die Lautheit und senkt
   ab, wenn es deutlich lauter wird als das laufende Programm – z. B. bei Werbung oder Trailern. Sie senkt nur
   ab, hebt nie an. Live-Anzeige der aktuellen Absenkung im Plugin
 - **HDMI-Eingang:** Ton von einem angeschlossenen Gerät (z. B. Apple TV) läuft ebenfalls durch den EQ
-  (nicht durch die Werbe-Bremse, die gilt nur fürs Fernsehen)
+  (nicht durch die Kompressor, die gilt nur fürs Fernsehen)
 - **Zwei EQ-Profile:** eins fürs Fernsehen, eins für den HDMI-Eingang. Das Modul lädt beim Umschalten
   automatisch das passende – egal ob per Radio-Taste, Menü oder Web-Seite
 - **Web-Seite fürs Handy** unter `http://<IP-der-Box>/eq` – EQ live einstellen, Quelle umschalten,
-  Werbe-Bremse beobachten. Lässt sich auf dem iPhone als App-Symbol auf den Home-Bildschirm legen
+  Kompressor beobachten. Lässt sich auf dem iPhone als App-Symbol auf den Home-Bildschirm legen
 - **Pegelanzeige im Frontdisplay** (abschaltbar): links/rechts über die volle Breite unter dem
   Sendernamen – Balken = Mittelwert (RMS), Strich = Spitzenwert, gemessen an dem, was die Box wirklich
-  ausgibt (hinter EQ und Werbe-Bremse, auch beim HDMI-Eingang)
+  ausgibt (hinter EQ und Kompressor, auch beim HDMI-Eingang)
+- **Lautstärke-Kennlinie** (wählbar): die leiseste Stufe der Fernbedienung bis zu 18 dB leiser, volle
+  Lautstärke unverändert
 - **Radio-Taste → HDMI-Eingang** (abschaltbar): ein Tastendruck statt Blau – 6 – Gelb; zurück mit Exit
 - Übersteht Senderwechsel, Wechsel des Tonformats (MPEG ↔ AC3 ↔ DD+-Passthrough), Wechsel zwischen TV
   und HDMI-Eingang, Standby und Neustarts des Audio-Prozessors
@@ -93,7 +95,7 @@ und startet Enigma2 neu.
 Im Browser `http://<IP-der-Box>/eq` öffnen (iPhone: *Teilen → Zum Home-Bildschirm*).
 
 <p align="center"><img src="docs/images/web-ui-1.jpg" width="270" alt="Web-Seite: Equalizer"> &nbsp;
-<img src="docs/images/web-ui-2.jpg" width="270" alt="Web-Seite: Pegel, Werbe-Bremse, Radio-Taste"></p>
+<img src="docs/images/web-ui-2.jpg" width="270" alt="Web-Seite: Pegel, Kompressor, Radio-Taste"></p>
 
 Regler ziehen ist sofort hörbar; beim Loslassen wird gespeichert. Mit „EQ fürs Fernsehen / EQ für
 HDMI-Eingang“ wählt man das Profil; die Seite folgt von sich aus der Quelle, die gerade läuft. Oben lässt sich zwischen Fernsehen
@@ -113,9 +115,9 @@ Passwortschutz – wie die übrige Weboberfläche nur fürs Heimnetz gedacht).
 | Blau | EQ an/aus |
 
 Unten zeigt das Plugin, auf welchen Ausgängen der EQ wirkt, die stärkste Anhebung und – bei
-eingeschalteter Werbe-Bremse – live, ob und wie stark gerade abgesenkt wird.
+eingeschalteter Kompressor – live, ob und wie stark gerade abgesenkt wird.
 
-### Werbe-Bremse
+### Kompressor
 
 | Stufe | setzt ein ab | Verhältnis | max. Absenkung |
 |---|---|---|---|
@@ -130,24 +132,48 @@ Ein schneller Spitzen-Limiter ist das nicht – kurze Knalle gehen durch.
 
 ### Pegelanzeige im Display
 
-<p><img src="docs/images/display-meter.png" width="400" alt="Frontdisplay: Sendername, darunter Pegelanzeige L/R"></p>
+<p><img src="docs/images/display-meter.png" width="400" alt="Frontdisplay: Sendername, darunter Pegelanzeige L/R und Kompressor-Balken"></p>
 
-Unter dem Sendernamen zeigt das Farbdisplay der DM920 den Pegel für links (oben) und rechts (unten):
+Unter dem Sendernamen zeigt das Farbdisplay der DM920 den Pegel für links (oben) und rechts (unten),
+darunter – an Stelle des Fortschrittsbalkens der Sendung – die Absenkung des Kompressors:
 
 | | Bedeutung |
 |---|---|
 | Balken | Mittelwert (RMS, etwa 300 ms Integrationszeit, wie ein VU-Meter). Skala in dBFS nach AES17 – ein Sinus mit Vollaussteuerung zeigt 0 dB |
 | Strich | Spitzenwert (Sample-Peak), bleibt 1 s stehen und fällt dann mit 20 dB in 1,7 s zurück (Rücklaufzeit nach IEC 60268-18) |
-| Farben | grün bis −12 dBFS, gelb bis −3 dBFS, rot darüber |
+| Farben | grün bis −20 dBFS, gelb bis −6 dBFS, rot darüber |
+| Kompressor | orangefarbener Balken vom rechten Rand nach links, wie die Gain-Reduction-Anzeige eines Kompressors im Rack. Gleiche Skala wie oben: reicht er bis „−10“, senkt der Kompressor um 10 dB ab. „Kompressor aus“, wenn er abgeschaltet ist oder der HDMI-Eingang läuft |
 
-Gemessen wird hinter EQ und Werbe-Bremse, beim Fernsehen und beim HDMI-Eingang, also das, was die Box
+Sendername, Uhrzeit und Restzeit sind dabei weiß.
+
+Gemessen wird hinter EQ und Kompressor, beim Fernsehen und beim HDMI-Eingang, also das, was die Box
 ausgibt (vor der Lautstärke der Fernbedienung). Bei DD+-Passthrough zeigt sie den PCM-Ton des
 Analogausgangs. Im Standby ist sie aus. Ein- und ausschalten: im Plugin („Pegelanzeige im Display“) oder
-auf der Web-Seite. Sie aktualisiert 10-mal je Sekunde; das kostet Enigma2 etwa ein Drittel eines der
+auf der Web-Seite; ausgeschaltet ist das Display wieder wie vorher (Fortschrittsbalken, Farben). Sie aktualisiert 10-mal je Sekunde; das kostet Enigma2 etwa ein Drittel eines der
 beiden Prozessorkerne, weil jede Aktualisierung das ganze Bild zum Display überträgt (ausgeschaltet:
 nichts, siehe [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)). Die Anzeige wird in den Display-Bildschirmen des New-Nigma-Layouts eingeblendet
 („Sendername groß oben“), ohne eine Systemdatei zu ändern; bei anderen Display-Layouts bleibt alles, wie
 es ist.
+
+### Lautstärke: leiseste Stufe leiser
+
+Die Lautstärke der Fernbedienung reicht bei der Box nur von 0 dB bis etwa −40 dB: Enigma2 übergibt dem
+Treiber 63 Stufen, der Treiber macht daraus 0,64 dB je Stufe. Mit „Leiseste Lautstärke zusätzlich leiser
+um“ (Plugin) bzw. „Lautstärke ganz leise“ (Web-Seite: aus, 6, 12, 18 dB) streckt das Modul die Skala
+nach unten. Volle Lautstärke bleibt gleich, die leiseste Stufe wird um den gewählten Wert leiser,
+dazwischen gleichmäßig (in dB). Beispiel 12 dB:
+
+| Lautstärke | vorher | mit 12 dB |
+|---|---|---|
+| 100 | 0 dB | 0 dB |
+| 75 | −10 dB | −13 dB |
+| 50 | −20 dB | −27 dB |
+| 25 | −31 dB | −40 dB |
+| 0 | −40 dB | −52 dB |
+
+Das wirkt ganz am Ende der Kette auf HDMI, S/PDIF (PCM) und Analog; Pegelanzeige und Kompressor sehen
+davon nichts. Nach einem Senderwechsel setzt der Treiber kurz seine eigene Lautstärke, das Modul
+korrigiert sie innerhalb von etwa 30 ms.
 
 ### HDMI-Eingang mit der Radio-Taste
 
@@ -169,7 +195,7 @@ Kurzfassung – ausführlich in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):
 vorher:   Decoder ──stereo──▶ HDMI-Mixer ──▶ HDMI
 nachher:  Decoder ──stereo──▶ Zwischen-Mixer ──▶ BAPE-Equalizer ──▶ HDMI-/S/PDIF-/DAC-Mixer
                                ▲ Lautstärke                           └─▶ Messabgriff
-                               └──────────── Werbe-Bremse (Kernel-Thread) ◀──┘
+                               └──────────── Kompressor (Kernel-Thread) ◀──┘
 ```
 
 1. Der Broadcom-Audiotreiber `bcm7439.ko` enthält die komplette *BAPE*-Audio-Engine inklusive
@@ -180,11 +206,11 @@ nachher:  Decoder ──stereo──▶ Zwischen-Mixer ──▶ BAPE-Equalizer 
    seinen Stereo-Ausgang verwaltet. Dadurch verdrahtet der Treiber bei jedem Formatwechsel selbst den EQ.
 4. Das Plugin rechnet die Bänder (RBJ-Biquads) in Festkomma-Koeffizienten um und schreibt sie nach
    `/proc/dm920eq/biquads`. Die Hardware übernimmt sie im laufenden Betrieb.
-5. Für die Werbe-Bremse hängt ein Abgriff (`BAPE_OutputCapture`) am DAC-Mixer des Treibers. Ein
+5. Für die Kompressor hängt ein Abgriff (`BAPE_OutputCapture`) am DAC-Mixer des Treibers. Ein
    Kernel-Thread misst die Lautheit nach ITU-R BS.1770, rechnet die eigene Absenkung heraus und regelt
    die Eingangslautstärke des Zwischen-Mixers; die Mixer-Hardware blendet weich über.
 6. Der HDMI-Eingang (zweiter Decoder des Treibers) speist ebenfalls den Zwischen-Mixer; die
-   Werbe-Bremse regelt nur den TV-Eingang und ruht, solange der HDMI-Eingang läuft.
+   Kompressor regelt nur den TV-Eingang und ruht, solange der HDMI-Eingang läuft.
 7. Der Equalizer-Baustein verarbeitet nur für die Ausgänge, die beim Anschließen seines Eingangs schon
    da waren. Hängt der Treiber Ausgänge neu an (DD+-Passthrough zurück, HDMI-Eingang), hält der Thread
    kurz die Decoder an, hängt alle Ausgänge an den EQ und schließt ihn neu an.
@@ -194,6 +220,11 @@ Entladen (`rmmod dm920eq`) stellt den Originalzustand wieder her.
 
 ## Versionen
 
+- **1.6.0** – „Werbe-Bremse“ heißt jetzt **Kompressor**. Display: Kompressor-Balken (Absenkung, von rechts
+  nach links) an Stelle des Fortschrittsbalkens, Farben grün bis −20 / gelb bis −6 dBFS, Sendername,
+  Uhrzeit und Restzeit weiß. Neu: leiseste Lautstärke zusätzlich leiser (Lautstärke-Kennlinie nach unten
+  gestreckt, `/proc/dm920eq/volume`).
+
 - **1.5.0** – Pegelanzeige links/rechts im Frontdisplay (RMS-Balken und Spitzenwert-Strich), abschaltbar
   im Plugin und auf der Web-Seite. Neu: `/proc/dm920eq/meter`, Display-Bild unter
   `http://<IP-der-Box>/eq/api/lcd`.
@@ -201,19 +232,19 @@ Entladen (`rmmod dm920eq`) stellt den Originalzustand wieder her.
 - **1.4.0** – Getrennte EQ-Profile für Fernsehen und HDMI-Eingang (Plugin: „Equalizer einstellen für“,
   Web-Seite: Profil-Umschalter). Beim ersten Start übernimmt das HDMI-Profil die TV-Einstellung.
 
-- **1.3.1** – Die Werbe-Bremse wirkt nur noch aufs Fernsehen, der HDMI-Eingang läuft nur durch den EQ.
+- **1.3.1** – Die Kompressor wirkt nur noch aufs Fernsehen, der HDMI-Eingang läuft nur durch den EQ.
 
 - **1.3.0** – HDMI-Eingang: Der EQ wirkte nach einem Ausflug auf den HDMI-Eingang am HDMI-Ausgang nicht
   mehr (gemessen: 0 dB statt −12 dB). Behoben; außerdem läuft der Ton des HDMI-Eingangs jetzt selbst
-  durch EQ und Werbe-Bremse. Neu: Web-Seite fürs Handy, Radio-Taste öffnet den HDMI-Eingang. Die
-  Werbe-Bremse wertet Stille nicht mehr als leises Geräusch.
+  durch EQ und Kompressor. Neu: Web-Seite fürs Handy, Radio-Taste öffnet den HDMI-Eingang. Die
+  Kompressor wertet Stille nicht mehr als leises Geräusch.
 
 - **1.2.0** – Stabilität: Die Box konnte einfrieren, wenn der Audio-DSP neu startete, während die
-  Werbe-Bremse maß (Absturz im Mess-Thread, Treibersperre blieb belegt). Der Messabgriff löste außerdem
+  Kompressor maß (Absturz im Mess-Thread, Treibersperre blieb belegt). Der Messabgriff löste außerdem
   selbst DSP-Abstürze aus, wenn ein DD+-Sender (Passthrough) auf einen AC3-Sender folgte. Und nach jedem
   DD+-Sender wirkte der EQ bis zum Neustart nicht mehr. Alle drei Fehler sind behoben und auf der Box
   nachgestellt und gemessen (siehe [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)).
-- **1.1.0** – echter EQ (Anheben = lauter), Werbe-Bremse.
+- **1.1.0** – echter EQ (Anheben = lauter), Kompressor.
 - **1.0.0** – erste Version.
 
 ## Repository

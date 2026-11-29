@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
-/* dm920eq v4: BAPE hardware EQ in decoder0 -> outputs path, ad brake, measurement taps */
+/* dm920eq v4: BAPE hardware EQ in decoder0 -> outputs path, compressor, measurement taps */
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/fs.h>
@@ -23,7 +23,7 @@ static int taps = 0;
 module_param(taps, int, 0444);
 static int agc = 1;
 module_param(agc, int, 0444);
-MODULE_PARM_DESC(agc, "0 = no ad-brake tap and thread");
+MODULE_PARM_DESC(agc, "0 = no compressor tap and thread");
 
 typedef int (*f_create3)(void *hApe, const void *s, void **out);
 typedef void (*f_getdef1)(void *s);
@@ -38,6 +38,7 @@ typedef int (*f_cap_open)(void *hApe, unsigned idx, const void *s, void **out);
 typedef int (*f_cap_consume)(void *h, unsigned n);
 typedef int (*f_mix_vol)(void *mix, void *conn, void *vol);
 typedef void (*f_void)(void);
+typedef void (*f_getvol)(void *h, void *vol);
 
 static struct {
 	f_void b_lock, b_unlock;
@@ -48,6 +49,7 @@ static struct {
 	f_h_ptr eq_addinput, eq_rminput, mix_rm, mix_addout, mix_rmout, st_setsettings, cap_getbuffer;
 	f_getptr eq_getconn, mix_getconn, cap_getport; f_destroy eq_destroy, st_destroy, mix_destroy, cap_close;
 	f_mix_add mix_add; f_dec dec_start, dec_stop; f_cap_open cap_open; f_cap_consume cap_consume;
+	f_getvol get_outvol; f_h_ptr set_outvol;
 } F;
 
 #define SYM(field, name) do { F.field = (void *)kallsyms_lookup_name(name); if (!F.field) { pr_err("dm920eq: missing %s\n", name); return -ENOENT; } } while (0)
@@ -109,6 +111,7 @@ static int resolve(void)
 	SYM(mix_getvol, "BAPE_Mixer_GetInputVolume"); SYM(mix_setvol, "BAPE_Mixer_SetInputVolume");
 	SYM(b_lock, "b_lock"); SYM(b_unlock, "b_unlock");
 	SYM(bdec_start, "BAPE_Decoder_Start"); SYM(bdec_stop, "BAPE_Decoder_Stop");
+	SYM(get_outvol, "BAPE_GetOutputVolume"); SYM(set_outvol, "BAPE_SetOutputVolume");
 	f = filp_open("/proc/stb/audio/audio_delay_pcm", O_RDONLY, 0);
 	if (IS_ERR(f)) return PTR_ERR(f);
 	ctx = *(char **)((char *)PDE_DATA(file_inode(f)) + 0x24);
@@ -345,7 +348,7 @@ static const struct file_operations status_fops = { .owner = THIS_MODULE, .read 
 static const struct file_operations gain_fops = { .owner = THIS_MODULE, .read = gain_read, .write = gain_write, .llseek = default_llseek };
 
 /* ---------------------------------------------------------------------------------------------
- * Automatic level control ("Werbe-Bremse")
+ * Automatic level control ("Kompressor", formerly "Kompressor")
  * A capture is attached as an extra output of the driver's DAC mixer, i.e. behind the EQ and the
  * attenuator. (An own mixer fed straight from the decoder would keep the decoder's PCM branch alive
  * while the driver switches to DD+/DTS passthrough; the audio DSP then crashes in a loop when it
@@ -380,7 +383,7 @@ static struct {
 	int silent_blocks, was_running, applied_idx, want_idx;
 	int meas;                /* last block as measured at the tap, before compensation (mdB) */
 	int nodata;              /* worker loops without captured audio */
-	int hdmi;                /* HDMI input plays: ad brake idle */
+	int hdmi;                /* HDMI input plays: compressor idle */
 	u32 loops, empty, bytes, blocks, maxchunk, dbg_d0, dbg_d4, dbg_wrap;
 } A = { .applied_idx = -1 };
 static void agc_force_reapply(void) { A.applied_idx = -1; }
@@ -420,7 +423,7 @@ static void agc_set_volume_locked(int idx)
 		u32 c = ((u32 *)vol_base)[i];
 		if (c) ((u32 *)v)[i] = (u32)(((u64)c * g) >> 16);
 	}
-	/* only the TV input: the HDMI input goes through the EQ, but never through the ad brake */
+	/* only the TV input: the HDMI input goes through the EQ, but never through the compressor */
 	if (!F.mix_setvol(pre, stereo, v)) A.applied_idx = idx;
 }
 
@@ -512,7 +515,7 @@ static void agc_process(const s32 *p, u32 frames)
 
 /* ---------------------------------------------------------------------------------------------
  * Level meter (front display): per channel, from the same tap, i.e. what really leaves the box
- * (after EQ and ad brake, TV and HDMI input alike). Processed in 10 ms sub-blocks:
+ * (after EQ and compressor, TV and HDMI input alike). Processed in 10 ms sub-blocks:
  *  - rms:  mean square, exponentially smoothed (~160 ms time constant, about a 300 ms integration
  *          window), shown AES17-style (a full-scale sine reads 0 dBFS)
  *  - peak: sample peak, held for 1 s, then falling 20 dB in 1.7 s (IEC 60268-18 return time)
@@ -563,19 +566,92 @@ static int mtr_cdb(u64 e, int offs_mdb)   /* 10*log10(e) - full scale, in centi-
 	return v < -9000 ? MTR_NONE : v;
 }
 
+/* "<L rms> <L peak> <R rms> <R peak> <blocks> <compressor reduction> <compressor active>",
+ * levels in centi-dBFS, reduction in centi-dB (>= 0) */
 static ssize_t meter_read(struct file *file, char __user *buf, size_t cnt, loff_t *pos)
 {
-	char tmp[80]; int l, v[4], ch;
+	char tmp[100]; int l, v[4], ch, active;
 	mutex_lock(&cfg_lock);
 	for (ch = 0; ch < 2; ch++) {
 		v[2 * ch] = mtr_cdb(M.ms[ch], 3010);                       /* AES17: +3.01 dB */
 		v[2 * ch + 1] = mtr_cdb((u64)M.peak[ch] * M.peak[ch], 0);
 	}
-	l = snprintf(tmp, sizeof(tmp), "%d %d %d %d %u\n", v[0], v[1], v[2], v[3], M.blocks);
+	active = A.mode && !A.hdmi && agccap;
+	l = snprintf(tmp, sizeof(tmp), "%d %d %d %d %u %d %d\n", v[0], v[1], v[2], v[3], M.blocks,
+		active ? -A.gain / 10 : 0, active);
 	mutex_unlock(&cfg_lock);
 	return simple_read_from_buffer(buf, cnt, pos, tmp, l);
 }
 static const struct file_operations meter_fops = { .owner = THIS_MODULE, .read = meter_read, .llseek = default_llseek };
+
+/* ---------------------------------------------------------------------------------------------
+ * Volume curve. Enigma2 sends AUDIO_SET_MIXER with 63 - vol*63/100 (0 loud ... 63 quiet); the driver
+ * (bcm_audio_decoder_volume_set) turns that into 0.64 dB per step through a 1 dB table and calls
+ * BAPE_SetOutputVolume on its DAC, S/PDIF and HDMI outputs. So the quietest setting is only -40.3 dB.
+ * We read back what the driver set and stretch it in dB: out = base * (1 + extra/40.3 dB), i.e. full
+ * volume stays at 0 dB and the quietest setting gets "extra" dB more attenuation.
+ * ------------------------------------------------------------------------------------------- */
+#define VOL_PORTS       3
+#define DRV_VOL_LEFT    0x5d4           /* dev + : last AUDIO_SET_MIXER left value (ctx + 0x2204) */
+#define VOL_RANGE_MDB   40320           /* 63 * 0.64 dB */
+#define VOL_FS_MDB      138474          /* 20*log10(2^23): unity output volume */
+static const int vol_port_off[VOL_PORTS] = { 0x38, 0x48, 0x58 };   /* dev + : BAPE output handles */
+struct outvol { u32 vol[8]; u8 muted; u8 pad[3]; };                /* BAPE_OutputVolume */
+static int vol_extra_mdb;               /* extra attenuation at the quietest setting, 0 = off */
+static u32 ov_base[VOL_PORTS], vol_mine[VOL_PORTS];
+static int vol_applied[VOL_PORTS], vol_errors;
+
+static int vol_extra_for(u32 base)      /* mdB <= 0 */
+{
+	s64 db; int extra = ACCESS_ONCE(vol_extra_mdb);
+	if (!extra || !base || base >= 0x800000) return 0;
+	db = mdb_from_energy((u64)base * base) - VOL_FS_MDB;      /* <= 0 */
+	db = div_s64(db * extra, VOL_RANGE_MDB);
+	return (int)max_t(s64, db, -extra);
+}
+
+/* caller holds bape_lock. restore = 1: give the driver's own values back (module exit) */
+static void vol_apply_locked(int restore)
+{
+	int p, i;
+	for (p = 0; p < VOL_PORTS; p++) {
+		void *h = *(void **)(dev + vol_port_off[p]);
+		struct outvol v; int extra, idx; u32 nv;
+		if (!h) continue;
+		memset(&v, 0, sizeof(v));
+		F.get_outvol(h, &v);
+		if (!vol_mine[p] || v.vol[0] != vol_mine[p]) {      /* the driver (re)wrote its volume */
+			ov_base[p] = v.vol[0]; vol_mine[p] = 0; vol_applied[p] = 0;
+		}
+		extra = restore ? 0 : vol_extra_for(ov_base[p]);
+		if (vol_mine[p] ? extra == vol_applied[p] : !extra) continue;
+		idx = min((-extra + 50) / 100, 300);
+		nv = (u32)(((u64)ov_base[p] * gain_q16[idx]) >> 16);
+		for (i = 0; i < 8; i++) v.vol[i] = nv;
+		if (F.set_outvol(h, &v)) { vol_errors++; continue; }
+		vol_mine[p] = extra ? nv : 0; vol_applied[p] = extra;
+	}
+}
+
+static ssize_t vol_read(struct file *file, char __user *buf, size_t cnt, loff_t *pos)
+{
+	char tmp[300]; int l, p;
+	l = snprintf(tmp, sizeof(tmp), "extra %d\nmixer_left %u\nerrors %d\n", vol_extra_mdb, *(u32 *)(dev + DRV_VOL_LEFT), vol_errors);
+	for (p = 0; p < VOL_PORTS; p++)
+		l += snprintf(tmp + l, sizeof(tmp) - l, "port%d %p base %06x set %06x extra %d\n", p, *(void **)(dev + vol_port_off[p]),
+			ov_base[p], vol_mine[p], vol_applied[p]);
+	return simple_read_from_buffer(buf, cnt, pos, tmp, l);
+}
+static ssize_t vol_write(struct file *file, const char __user *buf, size_t cnt, loff_t *pos)
+{
+	char tmp[16]; int v;
+	if (cnt >= sizeof(tmp) || copy_from_user(tmp, buf, cnt)) return -EINVAL;
+	tmp[cnt] = 0;
+	if (kstrtoint(strim(tmp), 10, &v) || v < 0 || v > 24000) return -EINVAL;   /* mdB */
+	ACCESS_ONCE(vol_extra_mdb) = v;
+	return cnt;
+}
+static const struct file_operations vol_fops = { .owner = THIS_MODULE, .read = vol_read, .write = vol_write, .llseek = default_llseek };
 
 /* caller holds dec_mutex. Bits 2..4: output p is fed by the EQ; bit 8: some PCM output gets raw audio */
 static int eq_routed(void)
@@ -591,7 +667,7 @@ static int eq_routed(void)
 
 static u32 rebuilds, rebuild_errors;
 
-/* worker: keeps every PCM output on a working EQ chain, and runs the ad brake (if its tap exists) */
+/* worker: keeps every PCM output on a working EQ chain, and runs the compressor (if its tap exists) */
 static int agc_thread(void *unused)
 {
 	int eq_was_on; unsigned long next_rebuild = jiffies;
@@ -618,6 +694,7 @@ static int agc_thread(void *unused)
 			} else n = 0;
 		}
 		agc_set_volume_locked(ACCESS_ONCE(A.want_idx));
+		vol_apply_locked(0);
 		bape_unlock();
 
 		/* an output was (re-)attached to the EQ, or the driver put raw audio on one: rebuild.
@@ -698,7 +775,7 @@ static void setup_agc(void)
 	pr_info("dm920eq: base input volume %08x %08x %08x %08x muted=%d\n", ((u32 *)vol_base)[0], ((u32 *)vol_base)[1],
 		((u32 *)vol_base)[8], ((u32 *)vol_base)[9], vol_base[256]);
 	agcmix = *(void **)(dev + mix_off[2]);                    /* DAC mixer */
-	if (!agcmix) { pr_err("dm920eq: no DAC mixer, no ad-brake tap\n"); return; }
+	if (!agcmix) { pr_err("dm920eq: no DAC mixer, no compressor tap\n"); return; }
 	F.cap_getdefs(cs);
 	ret = F.cap_open(hApe, AGC_CAP_INDEX, cs, &agccap);
 	if (ret) { pr_err("dm920eq: agc capture open ret=%d\n", ret); agccap = NULL; agcmix = NULL; return; }
@@ -862,6 +939,7 @@ static int __init eq_init(void)
 		proc_create("status", 0644, pdir, &status_fops);
 		proc_create("agc", 0644, pdir, &agc_fops);
 		proc_create("meter", 0444, pdir, &meter_fops);
+		proc_create("volume", 0644, pdir, &vol_fops);
 		if (taps) proc_create("capture", 0444, pdir, &cap_fops);
 		proc_create("conn", 0444, pdir, &conn_fops);
 		if (maicap) proc_create("level", 0444, pdir, &level_fops);
@@ -889,8 +967,10 @@ static void __exit eq_exit(void)
 		remove_proc_entry("biquads_hdmi", pdir);
 		remove_proc_entry("status", pdir); remove_proc_entry("agc", pdir);
 		remove_proc_entry("meter", pdir);
+		remove_proc_entry("volume", pdir);
 		remove_proc_entry("dm920eq", NULL);
 	}
+	bape_lock(); vol_apply_locked(1); bape_unlock();   /* the driver's own output volume again */
 	mutex_lock(dec_mutex);
 	if (hdmi_linked) mutex_lock(dec1_mutex);
 	running = *(u32 *)(dec + 0xf4);
