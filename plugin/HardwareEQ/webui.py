@@ -46,6 +46,8 @@ def _state(session):
 		"lcd_meter": cfg.lcd_meter.value,
 		"vol_extra": int(cfg.vol_extra.value),
 		"vol_extra_choices": eq.VOL_EXTRA_CHOICES,
+		"ddp_decode": eq.ddp_decoded(),
+		"ddp_available": eq.ddp_cfg() is not None,
 		"band_labels": eqmath.BAND_LABELS,
 		"band_defs": [[k, f, q] for k, f, q in eqmath.BANDS],
 		"presets": [[k, n, g] for k, n, g in eqmath.PRESETS],
@@ -87,6 +89,8 @@ def _apply(data):
 		cfg.radio_hdmi.value = bool(data["radio_hdmi"])
 	if "lcd_meter" in data:
 		cfg.lcd_meter.value = bool(data["lcd_meter"])
+	if "ddp_decode" in data:
+		eq.set_ddp_decoded(bool(data["ddp_decode"]))
 	if "vol_extra" in data and int(data["vol_extra"]) in eq.VOL_EXTRA_CHOICES:
 		cfg.vol_extra.value = str(int(data["vol_extra"]))
 	eq.apply_settings()

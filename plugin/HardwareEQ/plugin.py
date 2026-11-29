@@ -140,9 +140,28 @@ def read_agc():
 	return vals
 
 
+def ddp_cfg():
+	"""the box's own Dolby Digital Plus setting (config.av.ac3plus), None if this image has none"""
+	return getattr(config.av, "ac3plus", None)
+
+
+def ddp_decoded():
+	c = ddp_cfg()
+	return c is not None and c.value == "multichannel"
+
+
+def set_ddp_decoded(on):
+	"""decode DD+ in the box (PCM, through EQ/compressor/volume) or hand it on as bitstream (hdmi_best)"""
+	c = ddp_cfg()
+	if c is not None:
+		c.value = "multichannel" if on else "hdmi_best"
+
+
 def all_items():
 	cfg = config.plugins.hardwareeq
 	items = [cfg.agc, cfg.radio_hdmi, cfg.lcd_meter, cfg.vol_extra]
+	if ddp_cfg() is not None:
+		items.append(ddp_cfg())
 	for p in PROFILES:
 		items += p.items()
 	return items
@@ -327,6 +346,8 @@ class HardwareEQSetup(ConfigListScreen, Screen):
 			lst.append(getConfigListEntry("Band %s" % label, band))
 		lst.append(getConfigListEntry("Pegelanzeige im Display", cfg.lcd_meter))
 		lst.append(getConfigListEntry("Leiseste Lautstärke zusätzlich leiser um", cfg.vol_extra))
+		if ddp_cfg() is not None:
+			lst.append(getConfigListEntry("Dolby Digital Plus (multichannel = in der Box decodieren)", ddp_cfg()))
 		if hdmi_available():
 			lst.append(getConfigListEntry("Radio-Taste schaltet auf HDMI-Eingang", cfg.radio_hdmi))
 		self["config"].list = lst

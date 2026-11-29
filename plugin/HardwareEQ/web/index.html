@@ -142,6 +142,13 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   </div>
 </section>
 
+<section class="card" id="ddpCard">
+  <div class="row">
+    <div><div>Dolby Digital Plus in der Box decodieren</div><div class="sub">DD+-Sender laufen dann durch EQ, Kompressor und Lautstärke. Aus: als Bitstream an HDMI</div></div>
+    <label class="switch"><input type="checkbox" id="ddp_decode"><span></span></label>
+  </div>
+</section>
+
 <section class="card" id="radioCard">
   <div class="row">
     <div><div>Radio-Taste</div><div class="sub">schaltet auf den HDMI-Eingang</div></div>
@@ -279,7 +286,7 @@ function render(force) {
   const live = force || Date.now() > busyUntil;
   if (live) {
     const p = P();
-    $("enabled").checked = p.enabled; $("protect").checked = p.protect; $("radio_hdmi").checked = S.radio_hdmi; $("lcd_meter").checked = S.lcd_meter;
+    $("enabled").checked = p.enabled; $("protect").checked = p.protect; $("radio_hdmi").checked = S.radio_hdmi; $("lcd_meter").checked = S.lcd_meter; $("ddp_decode").checked = S.ddp_decode;
     $("level").value = p.level; $("levelv").textContent = p.level + " dB"; paintTrack($("level"));
     document.querySelectorAll("#bands input").forEach((inp, i) => {
       inp.value = p.bands[i]; inp.nextElementSibling.textContent = fmt(p.bands[i]); paintTrack(inp);
@@ -292,6 +299,7 @@ function render(force) {
   $("levelsub").textContent = S.hdmi_available ? "· " + P().name : "";
   $("srcCard").style.display = S.hdmi_available ? "" : "none";
   $("radioCard").style.display = S.hdmi_available ? "" : "none";
+  $("ddpCard").style.display = S.ddp_available ? "" : "none";
   const pe = P().enabled, here = curKey() === S.active_profile;
   $("eqbody").classList.toggle("dim", !pe);
   $("eqsub").textContent = !S.module ? "Treibermodul nicht geladen" : !pe ? "aus für " + P().name :
@@ -314,6 +322,7 @@ $("enabled").onchange = (e) => { send({enabled: e.target.checked}, true); render
 $("protect").onchange = (e) => { drawCurve(); send({protect: e.target.checked}, true); };
 $("radio_hdmi").onchange = (e) => send({radio_hdmi: e.target.checked}, true);
 $("lcd_meter").onchange = (e) => send({lcd_meter: e.target.checked}, true);
+$("ddp_decode").onchange = (e) => send({ddp_decode: e.target.checked}, true);
 $("level").oninput = (e) => { $("levelv").textContent = e.target.value + " dB"; paintTrack(e.target); drawCurve(); send({level: +e.target.value}); };
 $("level").onchange = (e) => send({level: +e.target.value}, true);
 $("flat").onclick = () => { markPreset("flat"); send({preset: "flat"}, true); };

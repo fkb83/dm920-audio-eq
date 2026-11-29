@@ -184,6 +184,16 @@ Timer läuft nur, solange der Display-Bildschirm sichtbar ist.
 `GET /eq/api/lcd` liefert ein PNG des Displays (`eWidgetDesktop.createScreenshot` auf Desktop 1,
 gespeichert über ein verstecktes `ePixmap`).
 
+## Mehrkanal-PCM auf HDMI
+
+Mit „multichannel“ decodiert der Decoder DD+ selbst; der Treiber legt den Mehrkanal-Connector
+(`dev+0x100`, im Decoder bei +0x6c) auf den HDMI-Mixer, Analog und S/PDIF bekommen Stereo (also unseren
+EQ-Connector, weil `dev+0xfc` darauf zeigt). Das Modul ersetzt beim Laden auch `dev+0x100` durch den
+EQ-Connector; findet der Mess-Thread den echten Mehrkanal-Connector trotzdem auf einem Ausgang (Modul
+geladen, während Mehrkanal lief), zählt das wie roher Stereo-Ton und `rebuild()` hängt den Ausgang um.
+Beim Entladen bekommt der Treiber den Zeiger zurück. Gemessen: DD+ mit „multichannel“ → HDMI, S/PDIF
+und Analog am EQ; mit „hdmi_best“ (Bitstream) greift das Modul nicht ein.
+
 ## Lautstärke-Kennlinie
 
 Enigma2 schickt `AUDIO_SET_MIXER` mit `63 − Lautstärke × 63/100` (0 = laut, 63 = leise). Der Treiber
@@ -312,11 +322,13 @@ ein. Bei Übersteuerung begrenzt die Hardware sauber auf Vollaussteuerung (siehe
 | `taps` | 0 | 1 = zwei Mitschnitt-Abgriffe (vor/hinter EQ) für Messungen anlegen. Nur für Messungen: diese Abgriffe hängen direkt am Decoder und lösen beim Wechsel von DD+-Passthrough auf PCM DSP-Abstürze aus |
 | `agc` | 1 | 0 = keine Kompressor (kein Abgriff); `rebuild()` läuft trotzdem |
 | `hdmiin` | 1 | 0 = HDMI-Eingang nicht durch den EQ führen |
+| `mcstereo` | 1 | Mehrkanal-PCM (z. B. DD+ mit „multichannel“): der Mehrkanal-Connector des Decoders (`dev+0x100`) wird – wie der Stereo-Connector bei `dev+0xfc` – durch den EQ-Connector ersetzt, HDMI bekommt dann Stereo über den EQ. 0 = Treiberverhalten |
 | `maitap` | 0 | Messabgriff am Ausgangs-Mixer für `/proc/dm920eq/level`: 1/3 = HDMI, 4 = S/PDIF (nur beim Laden im TV-Betrieb; die Mixer müssen dafür stehen) |
 
 ## Grenzen
 
-- Nur PCM-Stereo vom Hauptdecoder. Passthrough und Mehrkanal-PCM laufen am EQ vorbei.
+- Nur PCM-Stereo vom Hauptdecoder. Passthrough läuft am EQ vorbei; Mehrkanal-PCM wird (mit `mcstereo=1`)
+  auf HDMI durch Stereo über den EQ ersetzt.
 - Koeffizienten sind für 48 kHz gerechnet (DVB). Liefert der HDMI-Eingang 44,1 kHz (Musik), verschieben
   sich die Frequenzen um ~8 %, falls der Zwischen-Mixer mit der Eingangsrate läuft (nicht gemessen).
 - Getestet: Senderwechsel MPEG/AC3/DD+ (Passthrough) in beliebiger Reihenfolge, TV ↔ HDMI-Eingang (auch

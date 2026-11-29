@@ -62,6 +62,19 @@ static void *hApe, *eq, *stage, *eqconn, *stereo, *pre, *preconn;
  * (see bcm_audio_mai_input_format_changed_event). hdmiin=1 feeds it through the same EQ chain. */
 static int hdmiin = 1;
 module_param(hdmiin, int, 0444);
+/* multichannel PCM (DD+/AAC decoded with "multichannel"): the driver puts the decoder's multichannel
+ * connector (dev+0x100) on HDMI, past the EQ. With mcstereo=1 HDMI gets the EQ'd stereo instead, like
+ * every other output (same trick as for the stereo connector at dev+0xfc). */
+static int mcstereo = 1;
+module_param(mcstereo, int, 0444);
+#define MC_CONN_OFF 0x100
+static void *mcconn;                    /* the decoder's own multichannel connector */
+static void mc_patch(int on)            /* caller holds dec_mutex */
+{
+	if (!mcconn) return;
+	*(void **)(dev + MC_CONN_OFF) = on ? eqconn : mcconn;
+}
+static int mc_raw(void *c) { return mcstereo && mcconn && c == mcconn; }
 #define HDMI_CONN_OFF 0x29c
 #define HDMI_DEC_OFF  0x294
 #define HDMI_SET_OFF  0x300
@@ -256,11 +269,12 @@ static ssize_t status_read(struct file *file, char __user *buf, size_t cnt, loff
 	for (p = 0; p < 5; p++) {
 		void *c = *(void **)(dev + cur_off[p]);
 		l += snprintf(tmp + l, sizeof(tmp) - l, "%-10s %s\n", pname[p], c == eqconn ? "EQ" : c == stereo ? "stereo (bypass!)" :
-			c && c == hstereo ? (p < 2 ? "hdmi-in (internal)" : "hdmi-in (bypass!)") : c ? "other" : "none");
+			c && c == hstereo ? (p < 2 ? "hdmi-in (internal)" : "hdmi-in (bypass!)") : c && c == mcconn ? "multichannel" : c ? "other" : "none");
 	}
 	l += snprintf(tmp + l, sizeof(tmp) - l, "routing   %s\n", *(void **)(dev + 0xfc) == eqconn ? "driver-stereo=EQ" : "driver-stereo=raw");
 	l += snprintf(tmp + l, sizeof(tmp) - l, "hdmi-in   %s\n", hdmi_linked ? "EQ" : "not linked");
 	l += snprintf(tmp + l, sizeof(tmp) - l, "eq-set    %s\n", eq_src ? (sets[1].valid ? "hdmi" : "hdmi (=tv)") : "tv");
+	l += snprintf(tmp + l, sizeof(tmp) - l, "multich   %s\n", !mcconn ? "unknown" : mcstereo ? "stereo via EQ" : "driver");
 	return simple_read_from_buffer(buf, cnt, pos, tmp, l);
 }
 static void agc_force_reapply(void);
@@ -311,7 +325,7 @@ static int rebuild(void)
 	if (hd_run) F.bdec_stop(hdec);
 	for (p = 2; p < 5; p++) {
 		void *c = *(void **)(dev + cur_off[p]);
-		if (!c || (c != eqconn && c != stereo && !(use_hdmi && c == hstereo))) continue;
+		if (!c || (c != eqconn && c != stereo && !(use_hdmi && c == hstereo) && !mc_raw(c))) continue;
 		if (F.mix_rm(*(void **)(dev + mix_off[p]), c)) r |= 1;
 		mask |= 1 << p;
 	}
@@ -660,7 +674,7 @@ static int eq_routed(void)
 	for (p = 2; p < 5; p++) {
 		void *c = *(void **)(dev + cur_off[p]);
 		if (c == eqconn) m |= 1 << p;
-		else if (c && (c == stereo || (hdmiin && c == hstereo))) m |= 1 << 8;
+		else if (c && (c == stereo || (hdmiin && c == hstereo) || mc_raw(c))) m |= 1 << 8;
 	}
 	return m;
 }
@@ -921,6 +935,9 @@ static int __init eq_init(void)
 	}
 	/* let the driver route the EQ output wherever it would route plain stereo */
 	*(void **)(dev + 0xfc) = eqconn;
+	mcconn = *(void **)(dev + MC_CONN_OFF);
+	if (mcconn == stereo || mcconn == eqconn) mcconn = NULL;
+	mc_patch(mcstereo);
 	/* HDMI input: its audio also enters the pre mixer. The driver keeps routing the raw HDMI connector
 	 * to the outputs when the input starts; the worker thread then moves those outputs to the EQ.
 	 * Only connected while the HDMI decoder is idle (otherwise later, from rebuild()). */
@@ -978,6 +995,7 @@ static void __exit eq_exit(void)
 	if (running) F.dec_stop(dec);
 	if (hd_run) F.bdec_stop(hdec);
 	if (*(void **)(dev + 0xfc) == eqconn) *(void **)(dev + 0xfc) = stereo;
+	mc_patch(0);
 	teardown_maitap();
 	teardown_agc();
 	teardown_taps();

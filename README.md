@@ -182,11 +182,17 @@ Die Radio-Taste öffnet den HDMI-Eingang (wie *Blau → HDMI → Abspielen* des 
 kehrt zum Sender zurück. Abschaltbar im Plugin („Radio-Taste schaltet auf HDMI-Eingang“) oder auf der
 Web-Seite; dann öffnet sie wieder die Radioliste.
 
-### Wichtig: Downmix einstellen
+### Wichtig: Ton in der Box decodieren
 
-Der EQ bearbeitet **PCM-Ton**. Wird Ton als Bitstream (Passthrough) oder Mehrkanal-PCM ausgegeben,
-läuft er am EQ vorbei. Für einen EQ auf allen Sendern in den Audio-Einstellungen der Box für
-AC3, AAC, DD+ und DTS **„Downmix“** wählen. Das Plugin zeigt an, wenn der EQ auf keinem Ausgang aktiv ist.
+Der EQ bearbeitet **PCM-Ton**. Wird Ton als Bitstream (Passthrough) ausgegeben, läuft er an EQ, Kompressor
+und Lautstärke vorbei – und klingt nur, wenn das angeschlossene Gerät das Format selbst decodiert. Für
+einen EQ auf allen Sendern in den Audio-Einstellungen der Box für AC3, AAC und DTS **„Downmix“** wählen,
+für **Dolby Digital Plus „multichannel“** (DD+ kennt kein „Downmix“). Den DD+-Schalter gibt es auch im
+Plugin und auf der Web-Seite („Dolby Digital Plus in der Box decodieren“).
+
+Bei Mehrkanal-PCM legt der Treiber den Mehrkanal-Ausgang des Decoders auf HDMI. Das Modul leitet HDMI
+stattdessen auf den Stereo-Ton hinter dem EQ um – wie Analog und S/PDIF (Modulparameter `mcstereo=1`,
+Standard). Hintergrund: Ein Fernseher meldete „unterstützt DD+“, blieb mit DD+-Bitstream aber stumm.
 
 ## Wie es funktioniert
 
@@ -220,6 +226,10 @@ nachher:  Decoder ──stereo──▶ Zwischen-Mixer ──▶ BAPE-Equalizer 
 Entladen (`rmmod dm920eq`) stellt den Originalzustand wieder her.
 
 ## Versionen
+
+- **1.7.0** – Dolby Digital Plus: Schalter „in der Box decodieren“ (Plugin, Web-Seite; setzt die
+  DD+-Einstellung der Box auf „multichannel“). HDMI bekommt dann Stereo durch EQ, Kompressor und
+  Lautstärke-Kennlinie statt Mehrkanal-PCM am EQ vorbei.
 
 - **1.6.1** – Kompressor-Balken skaliert auf die größte Absenkung der eingestellten Stufe (volle Breite =
   6/10/15 dB) statt auf die Pegelskala – kleine Absenkungen sind so deutlich zu sehen. Lange Sendernamen
