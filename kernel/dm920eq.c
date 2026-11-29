@@ -510,6 +510,73 @@ static void agc_process(const s32 *p, u32 frames)
 	}
 }
 
+/* ---------------------------------------------------------------------------------------------
+ * Level meter (front display): per channel, from the same tap, i.e. what really leaves the box
+ * (after EQ and ad brake, TV and HDMI input alike). Processed in 10 ms sub-blocks:
+ *  - rms:  mean square, exponentially smoothed (~160 ms time constant, about a 300 ms integration
+ *          window), shown AES17-style (a full-scale sine reads 0 dBFS)
+ *  - peak: sample peak, held for 1 s, then falling 20 dB in 1.7 s (IEC 60268-18 return time)
+ * Values in centi-dBFS, -10000 = nothing plays.
+ * ------------------------------------------------------------------------------------------- */
+#define MTR_SUB     480                 /* 10 ms */
+#define MTR_FALL_Q16 64655              /* 10^(-0.1176/20): 11.76 dB/s */
+#define MTR_HOLD    100                 /* 1 s */
+#define MTR_NONE    (-10000)
+static struct {
+	u64 acc[2]; u32 pk[2]; int n;       /* current sub-block */
+	u64 ms[2];                          /* smoothed mean square (23-bit samples squared) */
+	u32 peak[2]; int hold[2];
+	u32 blocks;
+} M;
+
+static void meter_process(const s32 *p, u32 frames)
+{
+	u32 i; int ch;
+	for (i = 0; i < frames; i++) {
+		for (ch = 0; ch < 2; ch++) {
+			s32 x = p[2 * i + ch] >> 9;                     /* 23 bit, full scale 2^22 */
+			u32 a = x < 0 ? -x : x;
+			M.acc[ch] += (u64)a * a;
+			if (a > M.pk[ch]) M.pk[ch] = a;
+		}
+		if (++M.n < MTR_SUB) continue;
+		for (ch = 0; ch < 2; ch++) {
+			u64 ms = div_u64(M.acc[ch], MTR_SUB);
+			if (ms > M.ms[ch]) M.ms[ch] += (ms - M.ms[ch]) >> 4;
+			else M.ms[ch] -= (M.ms[ch] - ms) >> 4;
+			if (M.pk[ch] >= M.peak[ch]) { M.peak[ch] = M.pk[ch]; M.hold[ch] = MTR_HOLD; }
+			else if (M.hold[ch] > 0) M.hold[ch]--;
+			else M.peak[ch] = max_t(u32, M.pk[ch], (u32)(((u64)M.peak[ch] * MTR_FALL_Q16) >> 16));
+			M.acc[ch] = 0; M.pk[ch] = 0;
+		}
+		M.n = 0; M.blocks++;
+	}
+}
+
+static void meter_reset(void) { memset(&M, 0, sizeof(M)); }
+
+static int mtr_cdb(u64 e, int offs_mdb)   /* 10*log10(e) - full scale, in centi-dB, clamped */
+{
+	int v;
+	if (e < 16) return MTR_NONE;
+	v = (mdb_from_energy(e) - 132450 + offs_mdb) / 10;   /* 20*log10(2^22) = full scale */
+	return v < -9000 ? MTR_NONE : v;
+}
+
+static ssize_t meter_read(struct file *file, char __user *buf, size_t cnt, loff_t *pos)
+{
+	char tmp[80]; int l, v[4], ch;
+	mutex_lock(&cfg_lock);
+	for (ch = 0; ch < 2; ch++) {
+		v[2 * ch] = mtr_cdb(M.ms[ch], 3010);                       /* AES17: +3.01 dB */
+		v[2 * ch + 1] = mtr_cdb((u64)M.peak[ch] * M.peak[ch], 0);
+	}
+	l = snprintf(tmp, sizeof(tmp), "%d %d %d %d %u\n", v[0], v[1], v[2], v[3], M.blocks);
+	mutex_unlock(&cfg_lock);
+	return simple_read_from_buffer(buf, cnt, pos, tmp, l);
+}
+static const struct file_operations meter_fops = { .owner = THIS_MODULE, .read = meter_read, .llseek = default_llseek };
+
 /* caller holds dec_mutex. Bits 2..4: output p is fed by the EQ; bit 8: some PCM output gets raw audio */
 static int eq_routed(void)
 {
@@ -570,6 +637,8 @@ static int agc_thread(void *unused)
 		A.hdmi = hdmi;
 		/* filter set follows the source; while both decoders are stopped keep the current one */
 		if ((hdmi ? 1 : running ? 0 : eq_src) != eq_src) load_set_locked(hdmi ? 1 : 0);
+		if (n) meter_process(agc_buf, n / 8);           /* level meter: TV and HDMI input */
+		else if (A.nodata >= 33) meter_reset();
 		if (hdmi) {                 /* the tap now carries the HDMI input: ignore it, no attenuation */
 			n = 0;
 			A.gain = 0; agc_apply_gain(0);
@@ -792,6 +861,7 @@ static int __init eq_init(void)
 		proc_create_data("biquads_hdmi", 0200, pdir, &bq_fops, (void *)1);
 		proc_create("status", 0644, pdir, &status_fops);
 		proc_create("agc", 0644, pdir, &agc_fops);
+		proc_create("meter", 0444, pdir, &meter_fops);
 		if (taps) proc_create("capture", 0444, pdir, &cap_fops);
 		proc_create("conn", 0444, pdir, &conn_fops);
 		if (maicap) proc_create("level", 0444, pdir, &level_fops);
@@ -818,6 +888,7 @@ static void __exit eq_exit(void)
 		remove_proc_entry("gain", pdir); remove_proc_entry("biquads", pdir);
 		remove_proc_entry("biquads_hdmi", pdir);
 		remove_proc_entry("status", pdir); remove_proc_entry("agc", pdir);
+		remove_proc_entry("meter", pdir);
 		remove_proc_entry("dm920eq", NULL);
 	}
 	mutex_lock(dec_mutex);

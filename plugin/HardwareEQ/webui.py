@@ -43,6 +43,7 @@ def _state(session):
 		"active_profile": eq.active_profile() if eq.module_loaded() else "tv",
 		"agc": int(cfg.agc.value),
 		"radio_hdmi": cfg.radio_hdmi.value,
+		"lcd_meter": cfg.lcd_meter.value,
 		"band_labels": eqmath.BAND_LABELS,
 		"band_defs": [[k, f, q] for k, f, q in eqmath.BANDS],
 		"presets": [[k, n, g] for k, n, g in eqmath.PRESETS],
@@ -82,6 +83,8 @@ def _apply(data):
 		cfg.agc.value = str(max(0, min(3, int(data["agc"]))))
 	if "radio_hdmi" in data:
 		cfg.radio_hdmi.value = bool(data["radio_hdmi"])
+	if "lcd_meter" in data:
+		cfg.lcd_meter.value = bool(data["lcd_meter"])
 	eq.apply_settings()
 	if data.get("save"):
 		eq.save_settings()
@@ -101,7 +104,35 @@ class Api(resource.Resource):
 		return json.dumps(obj)
 
 	def render_GET(self, request):
+		if request.postpath and request.postpath[0] == "lcd":
+			return self._lcd(request)
 		return self._json(request, _state(self.session))
+
+	def _lcd(self, request):
+		"""screenshot of the front display (GET /eq/api/lcd): the display desktop's frame, saved as PNG
+		through a hidden ePixmap"""
+		from enigma import getDesktop, gPixmapPtr, ePixmap
+		path = "/tmp/dm920eq-lcd.png"
+		try:
+			if os.path.exists(path):
+				os.remove(path)
+			parent = getattr(self.session.summary, "instance", None) if self.session.summary else None
+			if parent is None:
+				return self._json(request, {"error": "no display screen"}, 404)
+			p = gPixmapPtr()
+			getDesktop(1).createScreenshot(p)
+			w = ePixmap(parent)
+			w.hide()
+			w.setPixmap(p)
+			w.save(ePixmap.FMT_PNG, path)
+			del w
+			data = open(path, "rb").read()
+			os.remove(path)
+			request.setHeader("Content-Type", "image/png")
+			request.setHeader("Cache-Control", "no-store")
+			return data
+		except Exception, e:
+			return self._json(request, {"error": str(e)}, 500)
 
 	def render_POST(self, request):
 		try:

@@ -34,6 +34,9 @@ live vom Handy aus.
   automatisch das passende – egal ob per Radio-Taste, Menü oder Web-Seite
 - **Web-Seite fürs Handy** unter `http://<IP-der-Box>/eq` – EQ live einstellen, Quelle umschalten,
   Werbe-Bremse beobachten. Lässt sich auf dem iPhone als App-Symbol auf den Home-Bildschirm legen
+- **Pegelanzeige im Frontdisplay** (abschaltbar): links/rechts über die volle Breite unter dem
+  Sendernamen – Balken = Mittelwert (RMS), Strich = Spitzenwert, gemessen an dem, was die Box wirklich
+  ausgibt (hinter EQ und Werbe-Bremse, auch beim HDMI-Eingang)
 - **Radio-Taste → HDMI-Eingang** (abschaltbar): ein Tastendruck statt Blau – 6 – Gelb; zurück mit Exit
 - Übersteht Senderwechsel, Wechsel des Tonformats (MPEG ↔ AC3 ↔ DD+-Passthrough), Wechsel zwischen TV
   und HDMI-Eingang, Standby und Neustarts des Audio-Prozessors
@@ -125,6 +128,27 @@ langsam (+0,6 dB/min nach oben, −1,2 dB/min nach unten), damit eine Werbepause
 Normalpegel“ gelernt wird. Absenken dauert etwa eine halbe Sekunde, zurück geht es mit 1,5 dB/s.
 Ein schneller Spitzen-Limiter ist das nicht – kurze Knalle gehen durch.
 
+### Pegelanzeige im Display
+
+<p><img src="docs/images/display-meter.png" width="400" alt="Frontdisplay: Sendername, darunter Pegelanzeige L/R"></p>
+
+Unter dem Sendernamen zeigt das Farbdisplay der DM920 den Pegel für links (oben) und rechts (unten):
+
+| | Bedeutung |
+|---|---|
+| Balken | Mittelwert (RMS, etwa 300 ms Integrationszeit, wie ein VU-Meter). Skala in dBFS nach AES17 – ein Sinus mit Vollaussteuerung zeigt 0 dB |
+| Strich | Spitzenwert (Sample-Peak), bleibt 1 s stehen und fällt dann mit 20 dB in 1,7 s zurück (Rücklaufzeit nach IEC 60268-18) |
+| Farben | grün bis −12 dBFS, gelb bis −3 dBFS, rot darüber |
+
+Gemessen wird hinter EQ und Werbe-Bremse, beim Fernsehen und beim HDMI-Eingang, also das, was die Box
+ausgibt (vor der Lautstärke der Fernbedienung). Bei DD+-Passthrough zeigt sie den PCM-Ton des
+Analogausgangs. Im Standby ist sie aus. Ein- und ausschalten: im Plugin („Pegelanzeige im Display“) oder
+auf der Web-Seite. Sie aktualisiert 10-mal je Sekunde; das kostet Enigma2 etwa ein Drittel eines der
+beiden Prozessorkerne, weil jede Aktualisierung das ganze Bild zum Display überträgt (ausgeschaltet:
+nichts, siehe [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)). Die Anzeige wird in den Display-Bildschirmen des New-Nigma-Layouts eingeblendet
+(„Sendername groß oben“), ohne eine Systemdatei zu ändern; bei anderen Display-Layouts bleibt alles, wie
+es ist.
+
 ### HDMI-Eingang mit der Radio-Taste
 
 Die Radio-Taste öffnet den HDMI-Eingang (wie *Blau → HDMI → Abspielen* des New-Nigma-Plugins), Exit
@@ -169,6 +193,10 @@ nachher:  Decoder ──stereo──▶ Zwischen-Mixer ──▶ BAPE-Equalizer 
 Entladen (`rmmod dm920eq`) stellt den Originalzustand wieder her.
 
 ## Versionen
+
+- **1.5.0** – Pegelanzeige links/rechts im Frontdisplay (RMS-Balken und Spitzenwert-Strich), abschaltbar
+  im Plugin und auf der Web-Seite. Neu: `/proc/dm920eq/meter`, Display-Bild unter
+  `http://<IP-der-Box>/eq/api/lcd`.
 
 - **1.4.0** – Getrennte EQ-Profile für Fernsehen und HDMI-Eingang (Plugin: „Equalizer einstellen für“,
   Web-Seite: Profil-Umschalter). Beim ersten Start übernimmt das HDMI-Profil die TV-Einstellung.

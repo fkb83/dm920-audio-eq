@@ -24,6 +24,7 @@ config.plugins.hardwareeq = ConfigSubsection()
 config.plugins.hardwareeq.agc = ConfigSelection(default="0", choices=[
 	("0", "aus"), ("1", "leicht (bis -6 dB)"), ("2", "mittel (bis -10 dB)"), ("3", "stark (bis -15 dB)")])
 config.plugins.hardwareeq.radio_hdmi = ConfigYesNo(default=True)
+config.plugins.hardwareeq.lcd_meter = ConfigYesNo(default=True)
 
 
 class Profile(object):
@@ -138,7 +139,7 @@ def read_agc():
 
 def all_items():
 	cfg = config.plugins.hardwareeq
-	items = [cfg.agc, cfg.radio_hdmi]
+	items = [cfg.agc, cfg.radio_hdmi, cfg.lcd_meter]
 	for p in PROFILES:
 		items += p.items()
 	return items
@@ -231,7 +232,12 @@ def apply_settings():
 	Returns {"tv": (preamp_db, max_boost_db) or None, "hdmi": ...}; None if the module is missing."""
 	cfg = config.plugins.hardwareeq
 	agc = cfg.agc.value
-	if not any(p.enabled.value for p in PROFILES) and agc == "0":
+	try:
+		import lcdmeter
+		lcdmeter.set_enabled(cfg.lcd_meter.value)
+	except Exception, e:
+		log("display meter: %s" % e)
+	if not any(p.enabled.value for p in PROFILES) and agc == "0" and not cfg.lcd_meter.value:
 		if module_loaded():
 			for p in PROFILES:
 				write_proc(p.proc, eqmath.flat_line())
@@ -315,6 +321,7 @@ class HardwareEQSetup(ConfigListScreen, Screen):
 		]
 		for label, band in zip(eqmath.BAND_LABELS, p.bands):
 			lst.append(getConfigListEntry("Band %s" % label, band))
+		lst.append(getConfigListEntry("Pegelanzeige im Display", cfg.lcd_meter))
 		if hdmi_available():
 			lst.append(getConfigListEntry("Radio-Taste schaltet auf HDMI-Eingang", cfg.radio_hdmi))
 		self["config"].list = lst
@@ -433,7 +440,12 @@ def sessionstart(reason, **kwargs):
 	if reason != 0:
 		return
 	cfg = config.plugins.hardwareeq
-	if any(p.enabled.value for p in PROFILES) or cfg.agc.value != "0":
+	try:
+		import lcdmeter
+		lcdmeter.register(kwargs["session"], cfg.lcd_meter.value)
+	except Exception, e:
+		log("display meter not available: %s" % e)
+	if any(p.enabled.value for p in PROFILES) or cfg.agc.value != "0" or cfg.lcd_meter.value:
 		try:
 			apply_settings()
 		except Exception, e:

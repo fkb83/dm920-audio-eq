@@ -148,6 +148,37 @@ Decoder ─stereo─▶ Zwischen-Mixer (Eingangslautstärke = Regelgröße) ─�
 Logarithmus und Verstärkungsfaktoren kommen aus Tabellen (`kernel/dm920eq_tables.h`,
 erzeugt von `tools/gen_tables.py`), weil im Kernel keine Fließkommazahlen erlaubt sind.
 
+## Pegelanzeige im Display
+
+Der Mess-Thread der Werbe-Bremse bekommt den Ton ohnehin vom Abgriff am DAC-Mixer (hinter EQ und
+Absenkung). Bevor er ihn für die Werbe-Bremse auswertet (beim HDMI-Eingang verwirft er ihn dort), läuft
+`meter_process()` über dieselben Samples – also für Fernsehen und HDMI-Eingang:
+
+- in Blöcken zu 10 ms (480 Samples) je Kanal Quadratsumme und Spitzenwert,
+- RMS: Mittel der Quadrate, exponentiell geglättet mit 1/16 je Block (Zeitkonstante ≈ 160 ms, entspricht
+  etwa einem 300-ms-Fenster), ausgegeben nach AES17 (+3,01 dB, Sinus mit Vollaussteuerung = 0 dBFS),
+- Spitze: Sample-Peak, 1 s Halten, danach −0,1176 dB je Block (= 20 dB in 1,7 s, IEC 60268-18).
+
+`/proc/dm920eq/meter` liefert die Werte unter `cfg_lock`, ohne sie zurückzusetzen; mehrere Leser stören
+sich nicht. Läuft länger als etwa 1 s kein Ton, wird alles auf „kein Ton“ gesetzt.
+
+Im Plugin zeichnet `lcdmeter.py` die Anzeige: ein Renderer `DM920LevelMeter` (Widget `eCanvas`), der
+10-mal je Sekunde die Datei liest und nur die Pixel neu zeichnet, die sich geändert haben (RMS-Balken
+erst ab 2 px = ¼ dB Änderung). Grund: Jede Aktualisierung des Displays kostet Enigma2 rund 20 ms CPU,
+davon ~14 ms im Kernel – das ganze Bild (400×240, 16 bit) geht zum Display, egal wie wenig sich ändert.
+Mehrere Zeichenbefehle in einem Bild werden meist zu zwei Übertragungen. Gemessen (Anteil eines der
+zwei Kerne): 25 Bilder/s mit vollständigem Neuzeichnen 75 %, 1 Pixel je Bild bei 25/s 44 %, 1 Pixel bei
+10/s 20 %, 6 Pixel bei 10/s 32 %; ausgeschaltet 1 %. Damit nichts im
+System geändert werden muss, registriert das Plugin den Renderer zur Laufzeit als Modul
+`Components.Renderer.DM920LevelMeter` und ergänzt beim Nachschlagen eines Skins (Hook auf
+`skin.lookupScreen`) die Display-Bildschirme (`id="3"`, 400×240), deren Sendername-Label die volle
+Breite oben einnimmt: Label 400×145 → 400×92, darunter das Meter (0,94, 400×54). Ausschalten blendet das
+Meter aus und zieht das Label in allen offenen Display-Bildschirmen wieder auf die alte Größe. Der
+Timer läuft nur, solange der Display-Bildschirm sichtbar ist.
+
+`GET /eq/api/lcd` liefert ein PNG des Displays (`eWidgetDesktop.createScreenshot` auf Desktop 1,
+gespeichert über ein verstecktes `ePixmap`).
+
 ## Sperren und Treiber-Ereignisse
 
 Der Treiber ruft seine Ereignis-Handler (u. a. den Neustart des Audio-DSP nach einem Watchdog-Alarm)
@@ -235,6 +266,7 @@ diese Funktionen für die Radio-Taste und die Web-Seite auf.
 | `gain` | lesen/schreiben | einfacher Pegel in Promille (0–1000, nur absenken) |
 | `status` | lesen/schreiben | lesen: welcher Ausgang am EQ hängt, Treiber-Umleitung, HDMI-Eingang; schreiben `1`: `rebuild()` auslösen (Diagnose) |
 | `agc` | lesen/schreiben | Werbe-Bremse: schreiben `0`–`3` (aus/leicht/mittel/stark) oder `4 <margin_mdB> <ratio×10> <maxred_mdB>`; lesen liefert Lautheit, Bezug, aktuelle Absenkung, unkorrigierten Messwert (`measured`) und gesetzte Absenkung (`applied`) in milli-dB |
+| `meter` | lesen | Pegelanzeige: `<L-RMS> <L-Spitze> <R-RMS> <R-Spitze> <Blöcke>` in centi-dBFS, `-10000` = kein Ton |
 | `capture` | lesen | nur mit `taps=1`: Mitschnitt vor und hinter dem EQ (siehe [MEASUREMENTS.md](MEASUREMENTS.md)) |
 | `level` | lesen | nur mit `maitap=1`: mittlerer Pegel am HDMI-Ausgangs-Mixer über 300 ms (`<mdB> <bytes>`) |
 | `conn` | lesen | Diagnose: Connector-Zeiger des Treibers und der Kette |

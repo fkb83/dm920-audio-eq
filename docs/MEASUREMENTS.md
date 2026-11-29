@@ -186,3 +186,24 @@ HDMI-Eingang wurde es nicht gemessen, weil der Apple TV während des Tests schli
 
 Der Abgriff hinter dem EQ ist derselbe Connector, an dem auch der HDMI-Mixer hängt. Das analoge
 bzw. digitale Signal *an der HDMI-Buchse* selbst wurde nicht mit externem Gerät gemessen.
+
+### Pegelanzeige im Display (v1.5.0)
+
+Gemessen auf der Box, ProSieben HD (Stereo), Enigma2-CPU-Zeit aus `/proc/<pid>/stat` (Anteil eines der
+zwei Kerne):
+
+| Variante | CPU Enigma2 |
+|---|---|
+| Anzeige aus | 1 % |
+| 25 Bilder/s, alles neu zeichnen (erster Entwurf) | 75 % |
+| 25 Bilder/s, nur 1 Pixel je Bild | 44 % |
+| 10 Bilder/s, nur 1 Pixel je Bild | 20 % |
+| 10 Bilder/s, 6 einzelne Pixel je Bild | 32 % |
+| 10 Bilder/s, eine Fläche 400×41 je Bild | 24 % |
+| **10 Bilder/s, nur Änderungen (ausgeliefert)** | **33 %** (≈ 16 % der ganzen Box) |
+
+Etwa drei Viertel davon sind Kernel-Zeit: Jede Aktualisierung überträgt das ganze Bild (400×240, 16 bit) zum
+Display. Die Kosten hängen vor allem an der Zahl der Aktualisierungen, kaum an der gezeichneten Fläche.
+Der Kernel-Thread des Moduls braucht für die Messung praktisch nichts (6 Ticks je 10 s, mit Werbe-Bremse).
+
+Messwerte bei Programmton (`/proc/dm920eq/meter`): RMS −14 bis −22 dBFS, Spitzen −4 bis −9 dBFS je Kanal.
