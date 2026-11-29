@@ -5,8 +5,8 @@
 # Line = sample peak, held 1 s, then falling 20 dB in 1.7 s (IEC 60268-18)
 # Scale -50 ... 0 dBFS, green up to -20, yellow up to -6, red above.
 # Below the scale (where the programme progress bar was): the compressor's gain reduction, growing from
-# the right edge to the left on the same dB scale (a bar reaching "-10" means 10 dB reduction), like
-# the GR meter of a rack compressor.
+# the right edge to the left like the GR meter of a rack compressor. Full width = the most the current
+# compressor setting can reduce (6/10/15 dB), so the bar is easy to read.
 # The values come from the kernel module (/proc/dm920eq/meter), measured behind EQ and compressor.
 #
 # No system file is changed: the display screens of the loaded skin are patched in memory (channel
@@ -16,6 +16,7 @@ import sys
 
 from enigma import eCanvas, eRect, eSize, eTimer, gRGB, gFont, RT_HALIGN_CENTER, RT_HALIGN_RIGHT, RT_HALIGN_LEFT, RT_VALIGN_CENTER
 from Components.Renderer.Renderer import Renderer
+from Components.Renderer.Label import Label
 
 METER = "/proc/dm920eq/meter"
 DB_MIN, DB_MAX = -50.0, 0.0
@@ -39,12 +40,14 @@ GR_LABEL_ON, GR_LABEL_OFF = (0xb0, 0x80, 0x50), (0x60, 0x60, 0x60)
 BAR_H, BAR_GAP = 20, 3
 SCALE_Y = 2 * BAR_H + BAR_GAP + 1     # 44
 GR_Y, GR_H = 63, 22
+GR_TEXT_R = 210                       # the label lives in [0, GR_TEXT_R) of the reduction bar
 
 # geometry of the patched display screens (400x240, id 3)
 NAME_ORIG = ("0,0", "400,145")
 NAME_NEW = "400,92"
 METER_POS, METER_SIZE = "0,94", "400,89"   # covers the progress bar (10,150 380x33)
 WHITE = "#00ffffff"
+NAME_FONT_SIZES = (62, 56, 50, 44, 40, 36, 32, 28)   # long channel names get a smaller font to fit
 
 _enabled = [True]
 
@@ -53,15 +56,23 @@ def _rgb(c):
 	return gRGB(c[0], c[1], c[2])
 
 
+MAXRED_DB = {"1": 6.0, "2": 10.0, "3": 15.0}    # compressor settings light/medium/strong
+
+
 def read_meter():
-	"""(l_rms, l_peak, r_rms, r_peak, reduction_db, compressor_active); levels NONE when nothing plays;
-	None if no module"""
+	"""(l_rms, l_peak, r_rms, r_peak, reduction_db, compressor_active, max_reduction_db); levels NONE
+	when nothing plays; None if no module"""
 	try:
 		f = open(METER)
 		v = [int(x) for x in f.read().split()]
 		f.close()
-		gr = v[5] / 100.0 if len(v) > 6 else 0.0
-		return (v[0] / 100.0, v[1] / 100.0, v[2] / 100.0, v[3] / 100.0, gr, len(v) > 6 and v[6] != 0)
+		v += [0] * (7 - len(v))
+		try:
+			from Components.config import config
+			maxred = MAXRED_DB.get(config.plugins.hardwareeq.agc.value, 10.0)
+		except Exception:
+			maxred = 10.0
+		return (v[0] / 100.0, v[1] / 100.0, v[2] / 100.0, v[3] / 100.0, v[5] / 100.0, v[6] != 0, maxred)
 	except Exception:
 		return None
 
@@ -77,7 +88,8 @@ class DM920LevelMeter(Renderer):
 		except AttributeError:
 			self.timer.callback.append(self.tick)
 		self.state = [(0, 0), (0, 0)]
-		self.gr = (0, None)
+		self.gr = (0, None, 0)
+		self.gr_label = False
 		self.w = self.h = 0
 		self.cols = [(_rgb(z[2]), _rgb(z[3])) for z in ZONES]
 
@@ -142,8 +154,8 @@ class DM920LevelMeter(Renderer):
 		self.state = [(0, 0), (0, 0)]
 		for i in (0, 1):
 			self.fill(i * (BAR_H + BAR_GAP), 0, self.w, False)
-		self.gr = (0, None)
-		self.draw_gr(0, False)
+		self.gr = (0, None, 0)
+		self.draw_gr(0, False, 0)
 
 	# ---- level bars ----
 
@@ -182,25 +194,36 @@ class DM920LevelMeter(Renderer):
 
 	# ---- compressor gain reduction ----
 
-	def draw_gr(self, px, active):
-		"""bar from the right edge, px = reduction in pixels (same scale as the level: 8 px per dB)"""
+	def gr_label_draw(self, active, maxred):
 		c = self.instance
-		opx, oactive = self.gr
-		if active != oactive:                    # (re)draw everything incl. the label
+		c.fillRect(eRect(0, GR_Y, GR_TEXT_R, GR_H), _rgb(GR_DARK))
+		txt = ("Kompressor  0 bis -%g dB" % maxred) if active else "Kompressor aus"
+		c.writeText(eRect(6, GR_Y, GR_TEXT_R - 6, GR_H), _rgb(GR_LABEL_ON if active else GR_LABEL_OFF), _rgb(GR_DARK),
+			self.grfont, txt, RT_HALIGN_LEFT | RT_VALIGN_CENTER)
+		self.gr_label = True
+
+	def draw_gr(self, px, active, maxred):
+		"""bar from the right edge, px = reduction in pixels (full width = maxred)"""
+		c = self.instance
+		opx, oactive, omax = self.gr
+		if active != oactive or maxred != omax:   # (re)draw everything incl. the label
 			c.fillRect(eRect(0, GR_Y, self.w, GR_H), _rgb(GR_DARK))
-			c.writeText(eRect(6, GR_Y, 200, GR_H), _rgb(GR_LABEL_ON if active else GR_LABEL_OFF), _rgb(GR_DARK),
-				self.grfont, "Kompressor" if active else "Kompressor aus", RT_HALIGN_LEFT | RT_VALIGN_CENTER)
+			self.gr_label = False
 			opx = 0
 		if px > opx:
 			c.fillRect(eRect(self.w - px, GR_Y, px - opx, GR_H), _rgb(GR_LIT))
 		elif px < opx:
 			c.fillRect(eRect(self.w - opx, GR_Y, opx - px, GR_H), _rgb(GR_DARK))
-		self.gr = (px, active)
+		if self.w - px < GR_TEXT_R:
+			self.gr_label = False                # the bar covers (part of) the label
+		elif not self.gr_label:
+			self.gr_label_draw(active, maxred)
+		self.gr = (px, active, maxred)
 
 	def tick(self):
 		v = read_meter()
 		if v is None:
-			v = (NONE, NONE, NONE, NONE, 0.0, False)
+			v = (NONE, NONE, NONE, NONE, 0.0, False, 0.0)
 		for i in (0, 1):
 			rms, peak = v[2 * i], v[2 * i + 1]
 			xr = self.x(rms) if rms > NONE else 0
@@ -208,12 +231,36 @@ class DM920LevelMeter(Renderer):
 			oxr, oxp = self.state[i]
 			if xp != oxp or abs(xr - oxr) >= MIN_STEP or (xr == 0) != (oxr == 0):
 				self.draw_bar(i, xr, xp)
-		active = v[5]
-		px = min(self.w // 2, int(round(v[4] * self.w / (DB_MAX - DB_MIN)))) if active else 0
-		if px < 2:
-			px = 0                               # below 1/4 dB: nothing to see
-		if (px, active) != self.gr:
-			self.draw_gr(px, active)
+		active, maxred = v[5], v[6]
+		px = 0
+		if active and maxred > 0:
+			px = min(self.w, int(round(v[4] / maxred * self.w)))
+			if v[4] < 0.2:
+				px = 0                           # below 0.2 dB: nothing to see
+		if (px, active, maxred) != self.gr:
+			self.draw_gr(px, active, maxred)
+
+
+class DM920NameLabel(Label):
+	"""channel name label that shrinks its font until the name fits into the (lowered) label height"""
+
+	def changed(self, what):
+		Label.changed(self, what)
+		self.fit()
+
+	def fit(self):
+		inst = self.instance
+		if inst is None:
+			return
+		face, size = _name_font[0]
+		sizes = [x for x in NAME_FONT_SIZES if x <= size] or [size] if _enabled[0] else [size]
+		for fs in sizes:
+			inst.setFont(gFont(face, fs))
+			if not _enabled[0] or inst.calculateSize().height() <= inst.size().height():
+				break
+
+
+_name_font = [("Regular", 62)]
 
 
 # ---- skin patch ----
@@ -227,7 +274,7 @@ def _role(w):
 	if w.tag != "widget":
 		return None
 	cv = _convs(w)
-	if w.get("render") == "Label" and ("ServiceName", "Name") in cv:
+	if w.get("render") in ("Label", "DM920NameLabel") and ("ServiceName", "Name") in cv:
 		return "name"
 	if w.get("render") == "Label" and any(t == "ClockToText" for t, a in cv):
 		return "clock"
@@ -262,7 +309,14 @@ def patch_skins():
 			for w in kids:
 				r = _role(w)
 				if r:
-					_patched.append((w, r, {"size": w.get("size"), "foregroundColor": w.get("foregroundColor")}))
+					_patched.append((w, r, {"size": w.get("size"), "foregroundColor": w.get("foregroundColor"),
+						"render": w.get("render")}))
+					if r == "name" and w.get("font"):
+						try:
+							face, fs = w.get("font").split(";")
+							_name_font[0] = (face, int(fs))
+						except ValueError:
+							pass
 			done.append(name)
 	_layout(_enabled[0])
 	return done
@@ -276,6 +330,7 @@ def _attrs(role, orig, on):
 	a["foregroundColor"] = WHITE
 	if role == "name":
 		a["size"] = NAME_NEW
+		a["render"] = "DM920NameLabel"
 	return a
 
 
@@ -300,8 +355,9 @@ def register(session, on):
 	import Components.Renderer
 	import skin
 	mod = sys.modules[__name__]
-	sys.modules["Components.Renderer.DM920LevelMeter"] = mod
-	Components.Renderer.DM920LevelMeter = mod
+	for n in ("DM920LevelMeter", "DM920NameLabel"):
+		sys.modules["Components.Renderer." + n] = mod
+		setattr(Components.Renderer, n, mod)
 	_session[0] = session
 	_layout(on)
 	if not getattr(skin, "_dm920_meter_hook", False):
@@ -363,7 +419,7 @@ def set_enabled(on):
 			if isinstance(r, DM920LevelMeter):
 				r.set_enabled(on)
 				continue
-			role = r.__class__.__name__ == "Label" and r.instance is not None and _widget_role(r)
+			role = isinstance(r, Label) and r.instance is not None and _widget_role(r)
 			if not role or role not in origs:
 				continue
 			a = _attrs(role, origs[role], on)
@@ -372,3 +428,5 @@ def set_enabled(on):
 			if role == "name" and a.get("size"):
 				w, h = [int(x) for x in a["size"].split(",")]
 				r.instance.resize(eSize(w, h))
+			if hasattr(r, "fit"):
+				r.fit()

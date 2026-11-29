@@ -142,9 +142,10 @@ darunter – an Stelle des Fortschrittsbalkens der Sendung – die Absenkung des
 | Balken | Mittelwert (RMS, etwa 300 ms Integrationszeit, wie ein VU-Meter). Skala in dBFS nach AES17 – ein Sinus mit Vollaussteuerung zeigt 0 dB |
 | Strich | Spitzenwert (Sample-Peak), bleibt 1 s stehen und fällt dann mit 20 dB in 1,7 s zurück (Rücklaufzeit nach IEC 60268-18) |
 | Farben | grün bis −20 dBFS, gelb bis −6 dBFS, rot darüber |
-| Kompressor | orangefarbener Balken vom rechten Rand nach links, wie die Gain-Reduction-Anzeige eines Kompressors im Rack. Gleiche Skala wie oben: reicht er bis „−10“, senkt der Kompressor um 10 dB ab. „Kompressor aus“, wenn er abgeschaltet ist oder der HDMI-Eingang läuft |
+| Kompressor | orangefarbener Balken vom rechten Rand nach links, wie die Gain-Reduction-Anzeige eines Kompressors im Rack. Volle Breite = die größte Absenkung der eingestellten Stufe (leicht 6 dB, mittel 10 dB, stark 15 dB; steht im Balken), halbe Breite also die Hälfte davon. „Kompressor aus“, wenn er abgeschaltet ist oder der HDMI-Eingang läuft |
 
-Sendername, Uhrzeit und Restzeit sind dabei weiß.
+Sendername, Uhrzeit und Restzeit sind dabei weiß. Passt ein langer Sendername nicht in die Zeile, wird
+seine Schrift so weit verkleinert, bis er passt.
 
 Gemessen wird hinter EQ und Kompressor, beim Fernsehen und beim HDMI-Eingang, also das, was die Box
 ausgibt (vor der Lautstärke der Fernbedienung). Bei DD+-Passthrough zeigt sie den PCM-Ton des
@@ -219,6 +220,10 @@ nachher:  Decoder ──stereo──▶ Zwischen-Mixer ──▶ BAPE-Equalizer 
 Entladen (`rmmod dm920eq`) stellt den Originalzustand wieder her.
 
 ## Versionen
+
+- **1.6.1** – Kompressor-Balken skaliert auf die größte Absenkung der eingestellten Stufe (volle Breite =
+  6/10/15 dB) statt auf die Pegelskala – kleine Absenkungen sind so deutlich zu sehen. Lange Sendernamen
+  bekommen eine kleinere Schrift, statt abgeschnitten zu werden.
 
 - **1.6.0** – „Werbe-Bremse“ heißt jetzt **Kompressor**. Display: Kompressor-Balken (Absenkung, von rechts
   nach links) an Stelle des Fortschrittsbalkens, Farben grün bis −20 / gelb bis −6 dBFS, Sendername,

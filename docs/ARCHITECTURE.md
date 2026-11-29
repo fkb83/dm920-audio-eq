@@ -163,7 +163,8 @@ Absenkung). Bevor er ihn für die Kompressor auswertet (beim HDMI-Eingang verwir
 sich nicht. Läuft länger als etwa 1 s kein Ton, wird alles auf „kein Ton“ gesetzt.
 
 Die Absenkung des Kompressors (`A.gain`) gibt `/proc/dm920eq/meter` mit aus; die Anzeige zeichnet sie als
-Balken vom rechten Rand auf derselben Skala (8 px je dB).
+Balken vom rechten Rand; volle Breite entspricht der größten Absenkung der eingestellten Stufe (6/10/15 dB,
+aus der Plugin-Einstellung).
 
 Im Plugin zeichnet `lcdmeter.py` die Anzeige: ein Renderer `DM920LevelMeter` (Widget `eCanvas`), der
 10-mal je Sekunde die Datei liest und nur die Pixel neu zeichnet, die sich geändert haben (RMS-Balken
