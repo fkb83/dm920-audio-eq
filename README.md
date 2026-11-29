@@ -144,6 +144,11 @@ darunter – an Stelle des Fortschrittsbalkens der Sendung – die Absenkung des
 | Farben | grün bis −20 dBFS, gelb bis −6 dBFS, rot darüber |
 | Kompressor | orangefarbener Balken vom rechten Rand nach links, wie die Gain-Reduction-Anzeige eines Kompressors im Rack. Volle Breite = die größte Absenkung der eingestellten Stufe (leicht 6 dB, mittel 10 dB, stark 15 dB; steht im Balken), halbe Breite also die Hälfte davon. „Kompressor aus“, wenn er abgeschaltet ist oder der HDMI-Eingang läuft |
 
+Beim HDMI-Eingang steht oben „HDMI-Input“, darunter dieselben Balken, unten links die Uhrzeit (ohne
+Restzeit, die gibt es dort nicht):
+
+<p><img src="docs/images/display-hdmi-input.png" width="400" alt="Frontdisplay beim HDMI-Eingang"></p>
+
 Sendername, Uhrzeit und Restzeit sind dabei weiß. Passt ein langer Sendername nicht in die Zeile, wird
 seine Schrift so weit verkleinert, bis er passt.
 
@@ -226,6 +231,9 @@ nachher:  Decoder ──stereo──▶ Zwischen-Mixer ──▶ BAPE-Equalizer 
 Entladen (`rmmod dm920eq`) stellt den Originalzustand wieder her.
 
 ## Versionen
+
+- **1.7.1** – Display beim HDMI-Eingang: „HDMI-Input“, Pegel- und Kompressor-Balken, Uhrzeit (vorher zeigte
+  das New-Nigma-HDMI-Plugin dort einen internen Bildschirmnamen).
 
 - **1.7.0** – Dolby Digital Plus: Schalter „in der Box decodieren“ (Plugin, Web-Seite; setzt die
   DD+-Einstellung der Box auf „multichannel“). HDMI bekommt dann Stereo durch EQ, Kompressor und

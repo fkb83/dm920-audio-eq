@@ -477,6 +477,12 @@ def sessionstart(reason, **kwargs):
 		except Exception, e:
 			log("autostart failed: %s" % e)
 	try:
+		import lcdmeter
+		if not lcdmeter.patch_hdmi_screen(_nn2_hdmi()):
+			log("HDMI input screen not found, display unchanged")
+	except Exception, e:
+		log("HDMI display screen: %s" % e)
+	try:
 		import webui
 		webui.register(kwargs["session"])
 	except Exception, e:

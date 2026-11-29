@@ -181,6 +181,10 @@ Fortschrittsbalken ab); Sendername, Uhrzeit und Restzeit werden weiß. Ausschalt
 Meter aus und zieht das Label in allen offenen Display-Bildschirmen wieder auf die alte Größe. Der
 Timer läuft nur, solange der Display-Bildschirm sichtbar ist.
 
+Beim HDMI-Eingang öffnet das New-Nigma-Plugin seinen Bildschirm `HdmiMain`, dessen eigener Display-Bildschirm
+nur einen internen Namen zeigte. Das Plugin ersetzt `HdmiMain.createSummary` durch `DM920HdmiSummary`
+(„HDMI-Input“, Meter, Uhr); dessen `setText(text, line)` nimmt die Texte von `HdmiMain` an und verwirft sie.
+
 `GET /eq/api/lcd` liefert ein PNG des Displays (`eWidgetDesktop.createScreenshot` auf Desktop 1,
 gespeichert über ein verstecktes `ePixmap`).
 

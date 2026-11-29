@@ -430,3 +430,43 @@ def set_enabled(on):
 				r.instance.resize(eSize(w, h))
 			if hasattr(r, "fit"):
 				r.fit()
+
+
+# ---- display while the HDMI input plays ----
+
+from Screens.Screen import Screen
+from Components.Sources.StaticText import StaticText
+
+
+class DM920HdmiSummary(Screen):
+	"""front display for the HDMI input: "HDMI-Input" instead of the channel name, the meters, the clock"""
+	skin = ("""<screen name="DM920HdmiSummary" position="0,0" size="400,240" id="3">
+		<widget source="title" render="Label" position="0,0" size="400,92" font="Regular;62" foregroundColor="#00ffffff" halign="center" valign="center" transparent="1" />
+		<widget source="global.CurrentTime" render="DM920LevelMeter" position="0,94" size="400,89" zPosition="30" />
+		<widget source="global.CurrentTime" render="Label" position="5,185" size="150,60" font="LCD_NN;64" foregroundColor="#00ffffff" halign="center" transparent="1">
+			<convert type="ClockToText">Format:%H:%M</convert>
+		</widget>
+	</screen>""", """<screen name="DM920HdmiSummary" position="0,0" size="132,64" id="1">
+		<widget source="title" render="Label" position="0,0" size="132,64" font="Regular;22" halign="center" valign="center" />
+	</screen>""")
+
+	def __init__(self, session, parent):
+		Screen.__init__(self, session, parent=parent)
+		self["title"] = StaticText("HDMI-Input")
+
+	def setText(self, *args, **kwargs):
+		pass                                  # HdmiMain writes (text, line) here; we show our own title
+
+
+def _hdmi_create_summary(self):
+	return DM920HdmiSummary
+
+
+def patch_hdmi_screen(module):
+	"""give the Newnigma2 HDMI-input screen (HdmiMain) our display screen"""
+	cls = getattr(module, "HdmiMain", None) if module is not None else None
+	if cls is None or getattr(cls, "_dm920_summary", False):
+		return cls is not None
+	cls.createSummary = _hdmi_create_summary
+	cls._dm920_summary = True
+	return True
